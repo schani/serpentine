@@ -1,0 +1,22 @@
+{
+  "name": "serpentine",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "tablet": "npm run build && vite preview --host",
+    "build": "vite build",
+    "build:standalone": "vite build --mode standalone --outDir standalone",
+    "test": "node --test",
+    "bench": "node bench.js"
+  },
+  "dependencies": {
+    "@dimforge/rapier3d-compat": "^0.21.0",
+    "@fontsource/cinzel": "^5.2.5",
+    "three": "^0.180.0"
+  },
+  "devDependencies": {
+    "vite": "^7.1.7",
+    "vite-plugin-singlefile": "^2.3.4"
+  }
+}
