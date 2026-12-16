@@ -1,5 +1,7 @@
 # Serpentine
 
+**[Play in your browser](https://schani.github.io/serpentine/)**
+
 Shoot glass marbles into a moving chain. Match three to shatter them, then slip a shot through the gap before it closes. Play 21 levels across Sun Temple and Glacier Cathedral.
 
 ![A shot in flight on Feathered Sky, level 10 of Sun Temple](gameplay.webp)
