@@ -1,19 +1,31 @@
 // Each pass through the solver has two continuous, disjoint lists. Only the
 // branch taking the next marble owns the inlet. The leading branch owns the exit.
-export function paths(balls, fork, size) {
+export function paths(balls, fork, size, reverse = false) {
   const inlet = [],
     arms = [[], []],
     exit = []
   for (const b of balls) {
-    if (b.d < fork.start + size) inlet.push(b)
+    if (b.d < fork.start + (reverse ? 0 : size)) inlet.push(b)
     else if (b.d >= fork.end) exit.push(b)
     else arms[b.lane || 0].push(b)
   }
-  const supply = inlet.at(-1)?.lane || 0
+  // On the way back the inlet is a merge. Let the nearest tail through first.
+  let supply = inlet.at(-1)?.lane || 0
+  if (reverse && (arms[0].length || arms[1].length)) {
+    const upper = arms[0][0]?.d ?? Infinity
+    const lower = arms[1][0]?.d ?? Infinity
+    const queued = Math.min(upper, lower) >= fork.start + 0.9 * size && Math.abs(upper - lower) < 0.1 * size
+    supply = queued ? 1 - supply : Number(lower < upper)
+  }
   const top = arms[0].at(-1),
     bottom = arms[1].at(-1)
   let lead = top ? 0 : bottom ? 1 : supply
-  if (top && bottom) {
+  if (reverse) {
+    // Finish crossing a junction before switching to the arm with more room.
+    const a = top?.d ?? fork.start
+    const b = bottom?.d ?? fork.start
+    lead = Math.max(a, b) > fork.end - size ? Number(b > a) : Number(b < a)
+  } else if (top && bottom) {
     const delta = bottom.d - top.d
     lead = delta > 0 ? 1 : 0
     if (

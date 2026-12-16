@@ -161,7 +161,7 @@ function crossing(a, b, p, q) {
   if (t >= 0 && t <= 1 && f >= 0 && f <= 1) return { x: a.x + x * t, y: a.y + y * t, t }
 }
 
-export function obstacle(m, twins, size, a, b) {
+export function obstacle(m, twins, size, a, b, radius = 0.48) {
   let best
   function circle(p, r, kind, index) {
     const dx = b.x - a.x,
@@ -177,9 +177,9 @@ export function obstacle(m, twins, size, a, b) {
     if (t <= 1 && (!best || t < best.t)) best = { kind, index, p, t, x: a.x + dx * t, y: a.y + dy * t }
   }
   m.generators.forEach((p, i) => {
-    if (m.forges[i].hp) circle(p, size * 1.22, 'forge', i)
+    if (m.forges[i].hp) circle(p, size * (0.74 + radius), 'forge', i)
   })
-  for (const p of twins) circle(p, size * 0.48 + p.r, 'pair', p.pair)
+  for (const p of twins) circle(p, size * radius + p.r, 'pair', p.pair)
   return best
 }
 

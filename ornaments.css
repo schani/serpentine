@@ -1,0 +1,461 @@
+/* The two altars share proportions and use their own materials. */
+:root {
+  --rim: #efbf73;
+  --light: #fff1c0;
+  --metal: #905325;
+  --deep: #051b19;
+  --enamel: #16594e;
+  --shadow: #010909;
+  --gem: #42f5c6;
+  --frame: url('./temple-frame.svg');
+}
+.glacier {
+  --rim: #99d9f7;
+  --light: #e2faff;
+  --metal: #456791;
+  --deep: #06182f;
+  --enamel: #235888;
+  --shadow: #010918;
+  --gem: #66eaff;
+  --frame: url('./glacier-frame.svg');
+}
+#stage, #picker, #loading {
+  color: var(--light);
+  --alloy: linear-gradient(165deg, var(--light), var(--rim) 19%, var(--metal) 42%,
+    var(--light) 56%, var(--rim) 68%, var(--metal) 88%, var(--rim));
+  --cut: polygon(0 50%, 0.9em 0, calc(100% - 0.9em) 0, 100% 50%, calc(100% - 0.9em) 100%, 0.9em 100%);
+}
+.glacier :is(h1, h2) {
+  background-image: linear-gradient(#c9e8ff 5%, white 32%, #8ccefa 56%, #e9fcff 73%, #4b92c2 97%);
+  filter: drop-shadow(0 2px 1px #002449) drop-shadow(0 3px 6px #001433);
+}
+.winged {
+  position: relative;
+  width: fit-content;
+}
+.winged:before, .winged:after {
+  content: '';
+  position: absolute;
+  top: -16%;
+  right: 101%;
+  width: 2.25em;
+  height: 1.4em;
+  background: var(--wings) left center / 276% 100% no-repeat;
+  mask-image: linear-gradient(to right, black 68%, transparent);
+}
+.winged:after {
+  left: 101%;
+  transform: scaleX(-1);
+}
+.round {
+  display: grid;
+  place-items: center;
+  width: 5.55cqh;
+  height: 5.55cqh;
+  border-radius: 50%;
+  color: var(--light);
+  border: max(2px, 0.32cqh) solid transparent;
+  background:
+    radial-gradient(circle at 50% 0, var(--enamel), var(--deep) 66%, var(--shadow)) padding-box,
+    var(--alloy) border-box;
+  box-shadow: 0 2px 0 var(--metal), 0 4px 9px #000c, inset 0 0 0 2px var(--shadow),
+    inset 0 0 0 3px color-mix(in srgb, var(--rim) 55%, black);
+}
+.secondary svg, #gaps svg, #armor svg {
+  width: 51%;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.85;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 2px 2px #0009);
+}
+
+/* Winged launcher and glass inlay. */
+.crest {
+  position: relative;
+  aspect-ratio: 3;
+  background: var(--wings) center / contain no-repeat;
+  filter: drop-shadow(0 5px 4px #000c);
+  --orb: #1affbc;
+}
+.crest:before, .crest:after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 39%;
+  width: 12%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  background:
+    radial-gradient(circle at 26% 23%, white 2%, #fff8 6%, transparent 14%),
+    radial-gradient(ellipse 14% 45% at center, #000f13 8%, #011914 58%, transparent 66%),
+    radial-gradient(circle at 55% 62%, transparent 28%, #0009 56%, #fff8 72%),
+    repeating-conic-gradient(#0006 0deg, transparent 3deg 6deg, #fffa 7deg, transparent 10deg),
+    var(--orb);
+  box-shadow: inset 0 -2px 4px white, inset 0 0 3px black, 0 0 8px var(--orb);
+}
+.crest:after {
+  width: 4.4%;
+  top: 68%;
+  background: radial-gradient(circle at 35% 25%, white, var(--orb) 24%, #000a 70%), var(--orb);
+}
+.glacier .crest {
+  --orb: #41dbff;
+}
+.glacier .crest:before {
+  width: 9.6%;
+  top: 16%;
+}
+.glacier .crest:after {
+  width: 4.8%;
+  top: 83%;
+}
+[data-outcome='won'] .crest {
+  --orb: #ffbf24;
+  filter: drop-shadow(0 5px 4px #000c) drop-shadow(0 0 14px var(--rim));
+}
+[data-outcome='lost'] .crest {
+  --orb: #ff3118;
+}
+[data-outcome='lost'] .crest:before {
+  background:
+    radial-gradient(circle at 31% 20%, white 2%, #ffdaab99 6%, transparent 16%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath d='M11 0L25 19 21 27 29 32 27 39 42 41 47 51 64 58M22 27L10 30 0 45M29 32L39 23 42 14 59 8M27 39L17 49 13 62M39 23L48 29 68 26' stroke='%23ffe7ae' fill='none' stroke-width='1.6'/%3E%3C/svg%3E"),
+    radial-gradient(circle at 59% 73%, #ff6c37, transparent 40%, #2e0012ad 65%, #ffd399),
+    var(--orb);
+}
+#loading {
+  border: 0;
+  text-align: center;
+  background: none;
+  width: min(94vw, 72dvh);
+}
+#loading::backdrop {
+  background: radial-gradient(ellipse at center, var(--enamel, #16594e), var(--shadow, #010909) 70%);
+}
+#loading .crest {
+  margin: 0 auto;
+  width: 65%;
+}
+#loading h2 {
+  font-size: min(4.7vw, 4dvh);
+  margin: 0.8em auto;
+}
+#overlay {
+  position: absolute;
+  overflow-y: auto;
+  touch-action: pan-y;
+  inset: 0;
+  background: radial-gradient(ellipse, #01121354, #000609c2);
+  -webkit-backdrop-filter: blur(5px);
+  backdrop-filter: blur(5px);
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  padding-block: 3cqh;
+}
+#overlay section {
+  --unit: min(1cqw, 0.84cqh, 10px);
+  width: min(92cqw, 77cqh, 740px);
+  margin-top: calc(10 * var(--unit));
+  padding: calc(12 * var(--unit)) calc(6 * var(--unit)) calc(5 * var(--unit));
+  position: relative;
+  isolation: isolate;
+  background:
+    linear-gradient(180deg, #030d1066, var(--deep) 47%, var(--deep) 55%, transparent 100%),
+    var(--valley) center top / 100% 54% no-repeat,
+    var(--stone) center / cover;
+  background-color: var(--deep);
+  text-align: center;
+  box-shadow: 0 16px 56px #000d;
+}
+#overlay section:before, .tracks button:before, #collection:before, #cheats:before {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  pointer-events: none;
+  border-image: var(--frame) 80 / calc(8 * var(--unit)) round;
+  z-index: 1;
+}
+#overlay section:after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background:
+    radial-gradient(ellipse at 50% 18%, transparent 14%, #01070bb0 100%),
+    linear-gradient(transparent 2%, var(--deep) 51%, color-mix(in srgb, var(--deep) 68%, transparent));
+  box-shadow: inset 0 0 42px 12px #000e;
+}
+#cheats {
+  --unit: min(1vw, 0.84dvh, 9px);
+  width: min(93vw, 60dvh, 540px);
+  border: 0;
+  padding: 1.8em 2em 1.25em;
+  text-align: center;
+  font-size: clamp(13px, calc(2.4 * var(--unit)), 21px);
+  color: var(--light);
+  background:
+    linear-gradient(#030d1077, var(--deep) 30%, #01070bd9),
+    var(--valley) center top / 100% 50% no-repeat, var(--stone) center / cover;
+  box-shadow: inset 0 0 32px #000, 0 18px 64px #000d;
+  touch-action: pan-y;
+}
+#cheats:before { inset: 0; }
+#cheats::backdrop {
+  background: #00090db0;
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+}
+#cheats h2 {
+  font-size: 1.7em;
+  margin: 0 auto 0.72em;
+}
+#cheats kbd {
+  display: inline-block !important;
+  font-size: 0.95em;
+  border-color: var(--rim);
+  box-shadow: 0 2px var(--metal);
+}
+#items button {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 0.85em;
+  min-height: 2.95em;
+  border-bottom: 1px solid color-mix(in srgb, var(--rim) 28%, transparent);
+}
+#items button:is(:hover, :focus-visible) {
+  background: linear-gradient(to right, transparent, var(--enamel), transparent);
+}
+#items span, #cancel-cheat {
+  margin-left: auto;
+  color: var(--rim);
+  font-size: 0.78em;
+}
+#cancel-cheat {
+  margin-top: 1.4em;
+}
+#cancel-cheat kbd { margin-left: 0.4em; }
+#items i {
+  width: 1.8em;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 28% 20%, white, transparent 14%),
+    radial-gradient(circle at 53% 61%, transparent 31%, #01061399 57%, white 78%),
+    var(--pattern), var(--orb);
+  box-shadow: inset 0 -1px 3px white, 0 0 0.56em color-mix(in srgb, var(--orb) 49%, transparent);
+}
+#items .flame { --pattern: radial-gradient(ellipse 31% 46% at 50% 60%, white, gold 55%, transparent); }
+#items .reverse { --pattern: radial-gradient(circle, #03212b 18%, #ffdea0 23%, transparent 31%), repeating-conic-gradient(#03192e 0deg, transparent 90deg); }
+#items .ice { --pattern: repeating-conic-gradient(white 0deg 11deg, transparent 18deg 60deg); }
+#items .quicksilver { --pattern: linear-gradient(161deg, #032742, white 44%, #142544 48%, #b9ddff 72%, white); }
+#items .lodestone { --pattern: radial-gradient(circle, transparent 15%, gold 20%, transparent 25%), repeating-conic-gradient(from 38deg, #ffcc64 0deg 10deg, #103139 13deg 90deg); }
+#items .lightning { --pattern: linear-gradient(116deg, #2525a8, transparent 44%, white 48% 52%, transparent 56%, #160e83); }
+#items .meteor { --pattern: repeating-conic-gradient(#321b18 0deg 37deg, #ffba43 42deg, #190c11 46deg); }
+@media (max-height: 540px) and (orientation: landscape) {
+  #cheats { width: min(94vw, 620px); }
+  #items { display: grid; grid-template-columns: 1fr 1fr; gap: 0 2em; }
+}
+#overlay .crest {
+  position: absolute;
+  width: 65%;
+  left: 17.5%;
+  top: 0;
+  transform: translateY(-53%);
+  z-index: 2;
+}
+#location {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1em;
+  font-size: clamp(10px, calc(var(--unit) * 1.9), 16px);
+  color: var(--light);
+  letter-spacing: 0.19em;
+}
+#location:before, #location:after {
+  content: '';
+  width: 4em;
+  height: 0.68em;
+  background: linear-gradient(to right, transparent, var(--rim) 70%, white);
+  clip-path: polygon(0 43%, 80% 43%, 90% 0, 100% 50%, 90% 100%, 80% 57%, 0 57%);
+}
+#location:after {
+  transform: rotate(180deg);
+}
+#status {
+  margin: 0.29em auto 0.4em;
+  font-size: calc(6.6 * var(--unit));
+  letter-spacing: 0.035em;
+  padding-left: 0.035em;
+  text-wrap: balance;
+}
+#detail, .help {
+  padding: calc(2.8 * var(--unit)) 0;
+  margin-bottom: calc(4.2 * var(--unit));
+  background:
+    linear-gradient(90deg, transparent, var(--metal) 15%, var(--rim), var(--metal) 85%, transparent)
+      top / 100% 1px no-repeat,
+    linear-gradient(90deg, transparent, var(--metal) 15%, var(--rim), var(--metal) 85%, transparent)
+      bottom / 100% 1px no-repeat,
+    linear-gradient(90deg, transparent, #0006 23% 77%, transparent);
+}
+#detail {
+  display: flex;
+  justify-content: center;
+  font: 650 clamp(10px, calc(1.71 * var(--unit)), 16px) system-ui;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+}
+#detail > div {
+  flex: 1;
+  position: relative;
+}
+#detail > div:not([hidden]) ~ div:before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 1px;
+  background: linear-gradient(transparent, var(--metal) 28% 72%, transparent);
+}
+#detail b {
+  display: flex;
+  height: 1.2em;
+  align-items: center;
+  justify-content: center;
+  gap: 0.22em;
+  margin-bottom: 0.22em;
+  color: var(--light);
+  font: 700 calc(4.4 * var(--unit)) Cinzel, serif;
+  letter-spacing: 0;
+}
+#detail b svg {
+  width: 0.94em;
+  height: 0.94em;
+  color: var(--rim);
+}
+#detail #lifeGems {
+  gap: 0.03em;
+}
+#stage:not(.glacier) .frost, .glacier .link {
+  display: none;
+}
+.help {
+  color: color-mix(in srgb, var(--light) 80%, #bcd7df);
+  font-size: clamp(12px, calc(2.12 * var(--unit)), 18px);
+  font-weight: 500;
+  text-wrap: balance;
+}
+.help p {
+  margin: 0;
+  line-height: 1.85;
+}
+#mission {
+  color: var(--light);
+  font-weight: 650;
+  line-height: 1.5;
+  margin-bottom: 0.65em;
+}
+.primary {
+  isolation: isolate;
+  position: relative;
+  min-width: 60%;
+  padding: 0.75em 2.7em 0.85em;
+  background: var(--alloy);
+  clip-path: var(--cut);
+  font: 700 clamp(14px, calc(2.75 * var(--unit, 1dvh)), 24px)/1.1 Cinzel, serif;
+  color: #311c09;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  text-shadow: 0 1px 1px #fff9;
+}
+.glacier .primary {
+  color: #021b39;
+}
+.primary:before, .primary:after {
+  content: '';
+  position: absolute;
+  clip-path: var(--cut);
+  z-index: -1;
+}
+.primary:before {
+  inset: 2px 3px 4px;
+  background: var(--metal);
+}
+.primary:after {
+  inset: 3px 5px 5px;
+  background:
+    radial-gradient(circle at 1.35em 50%, var(--light) 1%, var(--metal) 1.5%, transparent 2.3%),
+    radial-gradient(circle at calc(100% - 1.35em) 50%, var(--light) 1%, var(--metal) 1.5%, transparent 2.3%),
+    linear-gradient(124deg, transparent 17%, #fff5 23%, transparent 36%),
+    linear-gradient(178deg, var(--light) 10%, var(--rim) 57%, color-mix(in srgb, var(--metal), var(--rim)) 90%);
+  box-shadow: inset 0 2px 1px #fff9, inset 0 -2px 1px var(--rim);
+}
+.primary:focus-visible:before, .primary:hover:before {
+  background: white;
+}
+.secondary {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  margin-top: calc(2.8 * var(--unit));
+  gap: 1.3em;
+  color: var(--light);
+  font-size: clamp(12px, calc(2.14 * var(--unit)), 18px);
+}
+#overlay:not([data-outcome='paused']) #options {
+  display: none;
+}
+#options {
+  margin: 0 0 calc(2.8 * var(--unit));
+}
+.secondary button {
+  display: flex;
+  align-items: center;
+  gap: 0.52em;
+  padding: 0.6em 0.35em;
+}
+.secondary svg {
+  width: 1.15em;
+  color: var(--rim);
+}
+@media (prefers-reduced-motion: no-preference) {
+  #overlay section {
+    animation: settle 290ms ease-out;
+  }
+  #overlay .crest {
+    animation: unfurl 420ms cubic-bezier(.18,.76,.32,1.24);
+  }
+  #loading .crest {
+    animation: breathe 1s alternate infinite ease-in-out;
+  }
+}
+@keyframes settle {
+  from { opacity: 0; translate: 0 2cqh; }
+}
+@keyframes unfurl {
+  from { scale: .72; opacity: 0; }
+}
+@keyframes breathe {
+  to { filter: drop-shadow(0 0 15px var(--gem)); }
+}
+@media (max-width: 510px), (max-height: 520px) {
+  #overlay section { padding-inline: calc(5 * var(--unit)); }
+  #detail { letter-spacing: 0.04em; }
+  #detail b { font-size: max(19px, 4.4 * var(--unit)); }
+  #location { letter-spacing: 0.1em; }
+  #location:before, #location:after { width: 2em; }
+  .secondary { gap: 0.55em; }
+  .secondary kbd { display: none; }
+}
+@media (max-height: 520px) and (orientation: landscape) {
+  #overlay section { width: min(82cqw, 104cqh); padding-top: 10cqh; }
+  #overlay .crest { width: 48%; left: 26%; }
+  #overlay .help { display: none; }
+  #status { font-size: 6cqh; }
+  .primary { padding: 0.6em 2em; }
+}

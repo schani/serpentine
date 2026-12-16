@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { MarbleSound, splitImpacts } from './resonance.js'
+import { BoardProjection } from './projection.js'
 import { Sound } from './audio.js'
 
 test('one continuous rolling source follows speed and goes silent at rest', () => {
@@ -34,7 +35,8 @@ test('one continuous rolling source follows speed and goes silent at rest', () =
   const game = {
     width: 1440,
     size: 50,
-    rail: { at: (d) => ({ x: d }) },
+    projection: new BoardProjection(1440),
+    rail: { at: (d) => ({ x: d, y: 260 }) },
     balls: Array.from({ length: 25 }, (_, i) => ({ d: 50 * i })),
   }
   function move(step, active = true) {
@@ -45,8 +47,10 @@ test('one continuous rolling source follows speed and goes silent at rest', () =
   }
   assert.equal(move(0), 0)
   const slow = move(0.5)
+  assert.ok(sound.pan.pan.value < 0)
   assert.ok(slow > 0 && move(16) > slow)
   for (let i = 0; i < 120; i++) move(2)
+  assert.ok(sound.pan.pan.value > 0)
   assert.equal(move(0), 0)
   assert.equal(move(3, false), 0)
   assert.deepEqual(starts, [sound.roll])
@@ -94,10 +98,163 @@ test('the impact bank has clean boundaries, short glass strikes and longer crunc
   assert.ok(samples.crunch.every((c) => tailEnergy(c) > 0.15))
 })
 
-test('a loaded train transfers a quieter second contact after the initial strike', () => {
+function contactMix() {
   const sound = new Sound()
   sound.ctx = { currentTime: 0 }
-  sound.position = () => null
+  sound.position = (_, bus) => bus
+  sound.air = () => {}
+  sound.strike = () => {}
+  sound.master = 'direct'
+  sound.room = 'room'
+  sound.effects = { gain: { cancelScheduledValues() {}, setTargetAtTime() {} } }
+  return sound
+}
+
+test('shots, hits and debris pan to the same screen column at any depth', () => {
+  const sound = contactMix()
+  sound.position = (pan) => pan
+  let heard
+  sound.marble = { play: (pan) => (heard = pan) }
+  for (const width of [540, 1440, 2050]) {
+    const game = { width, size: 48, projection: new BoardProjection(width) }
+    for (const fraction of [0.25, 0.5, 0.75]) {
+      const screen = width * fraction
+      sound.play('shoot', { x: screen, y: 774 }, game)
+      const target = heard
+      if (fraction === 0.5) assert.equal(target, 0)
+      else assert.ok(target * Math.sign(fraction - 0.5) > 0.65)
+      for (const y of [90, 640]) {
+        const x = game.projection.worldX(screen, y, game.size * 0.66)
+        const hit = { x, y, strength: 1, mass: 2 }
+        sound.play('hit', hit, game)
+        assert.ok(Math.abs(heard - target) < 1e-6)
+        sound.ctx.currentTime += 1
+        heard = undefined
+        const floor = { ...hit, z: -42, x: game.projection.worldX(screen, y, -42), surface: 'floor' }
+        sound.debris([floor], game)
+        assert.ok(Math.abs(heard - target) < 1e-6)
+      }
+    }
+  }
+})
+
+test('Reverse sweeps from the catch to the source and each returning marble clicks there', () => {
+  const sound = contactMix()
+  const source = { x: 180, y: 212 }
+  const game = { width: 1440, size: 52, projection: new BoardProjection(1440), rail: { at: () => source } }
+  const sweep = []
+  const click = []
+  sound.position = (x) => ({
+    x,
+    pan: {
+      setValueAtTime: (v) => sweep.push(v),
+      linearRampToValueAtTime: (v) => sweep.push(v),
+    },
+  })
+  sound.marble = {
+    clacks: 'glass',
+    play(out, time, bank) {
+      if (bank === 'glass') click.push(out.x)
+    },
+  }
+  sound.play('bonus', { type: 'reverse', x: 1140, y: 760 }, game)
+  sound.ctx.currentTime = 0.5
+  sound.play('return', { ...source, speed: 6 }, game)
+  assert.ok(sweep[0] > 0.6 && sweep[1] < -0.6)
+  assert.deepEqual(click, sweep)
+})
+
+test('special impacts have distinct attacks at their own stereo positions', () => {
+  const sound = contactMix()
+  const events = []
+  sound.position = (pan) => pan
+  sound.note = (pan) => events.push(['tone', pan])
+  sound.air = (pan) => events.push(['air', pan])
+  sound.marble = {
+    clacks: 'glass',
+    rail: 'rail',
+    shard: 'shard',
+    thud: 'thud',
+    crunch: 'crunch',
+    swell: 'pull',
+    play: (pan, t, bank) => events.push([bank, pan]),
+  }
+  const signatures = new Set()
+  for (const type of ['lightning', 'meteor', 'quicksilver', 'lodestone']) {
+    events.length = 0
+    sound.play(type, { x: 200 })
+    const attack = events.map(([name]) => name).join()
+    assert.ok(attack && events.every(([, pan]) => pan < -0.7))
+    signatures.add(attack)
+    events.length = 0
+    sound.play(type, { x: 1240 })
+    assert.equal(events.map(([name]) => name).join(), attack)
+    assert.ok(events.every(([, pan]) => pan > 0.7))
+  }
+  assert.equal(signatures.size, 4)
+})
+
+test('simultaneous chain reactions sound on both sides but nearby breaks stay grouped', () => {
+  const sound = contactMix()
+  sound.position = (pan) => pan
+  const bursts = []
+  sound.marble = {
+    bursts: 'burst',
+    play(pan, time, bank) {
+      if (bank === 'burst') bursts.push(pan)
+    },
+  }
+  for (const x of [140, 190, 720, 1300, 1250]) sound.play('shatter', { x }, { width: 1440 })
+  assert.equal(bursts.length, 2)
+  assert.ok(bursts[0] < -0.8 && bursts[1] > 0.8)
+})
+
+test('shots and contacts start on the current audio sample', () => {
+  const sound = contactMix()
+  const starts = []
+  sound.marble = { play: (_, time) => starts.push(time) }
+  for (const type of ['unlock', 'shoot', 'hit', 'join', 'seat', 'shatter', 'debris']) {
+    starts.length = 0
+    sound.play(type, { strength: 1, mass: 4, surface: 'marble' })
+    assert.equal(starts[0], sound.ctx.currentTime, type)
+    sound.ctx.currentTime += 0.5
+  }
+})
+
+test('even glancing shots cut through other contacts and briefly lower competing effects', () => {
+  const sound = contactMix()
+  const clicks = []
+  const targets = []
+  sound.effects.gain.setTargetAtTime = (value, time) => targets.push({ value, time })
+  sound.marble = {
+    clacks: 'glass',
+    play(bus, time, bank, level) {
+      if (bank === 'glass' && time === sound.ctx.currentTime) clicks.push({ bus, level })
+    },
+  }
+  for (const type of ['shoot', 'join', 'seat']) sound.play(type, { strength: 1, mass: 5 })
+  sound.play('pair', { blast: true })
+  assert.equal(targets.length, 0)
+  assert.equal(clicks.length, 3)
+  assert.ok(clicks.every((c) => c.bus === sound.effects))
+  const other = Math.max(...clicks.map((c) => c.level))
+  for (const type of ['hit', 'deflect', 'pair']) {
+    sound.ctx.currentTime += 0.01
+    clicks.length = 0
+    sound.play(type, { strength: 0.32, mass: 1 })
+    assert.equal(clicks.length, 1)
+    assert.equal(clicks[0].bus, sound.master)
+    assert.ok(clicks[0].level > 2 * other)
+    const [duck, recover] = targets.splice(0)
+    assert.equal(duck.time, sound.ctx.currentTime)
+    assert.ok(duck.value < 0.5)
+    assert.equal(recover.value, 1)
+    assert.ok(recover.time > duck.time && recover.time - duck.time < 0.05)
+  }
+})
+
+test('a loaded train transfers a quieter second contact after the initial strike', () => {
+  const sound = contactMix()
   const hits = []
   sound.marble = {
     clacks: 'glass',
@@ -114,11 +271,7 @@ test('a loaded train transfers a quieter second contact after the initial strike
 })
 
 test('dry collisions bypass the room, while a group of breaking shells produces one spatial burst', () => {
-  const sound = new Sound()
-  sound.ctx = { currentTime: 0 }
-  sound.master = 'dry'
-  sound.fx = 'room'
-  sound.position = (_, bus) => bus
+  const sound = contactMix()
   const events = []
   sound.marble = {
     clacks: 'click',
@@ -138,11 +291,11 @@ test('dry collisions bypass the room, while a group of breaking shells produces 
   assert.deepEqual(
     events.map(({ bus, sample }) => [bus, sample]),
     [
-      ['dry', 'click'],
+      [sound.master, 'click'],
       ['room', 'burst'],
-      ['dry', 'crunch'],
+      [sound.effects, 'crunch'],
       ['room', 'burst'],
-      ['dry', 'crunch'],
+      [sound.effects, 'crunch'],
     ],
   )
   assert.ok(events[2].time > events[1].time && events[2].time < events[1].time + 0.2)
@@ -176,12 +329,13 @@ test('music keeps its level through danger, victory and the next round', () => {
   const gain = { gain: param }
   sound.ctx = { currentTime: 0 }
   sound.music = { gain: param }
+  sound.drums = { gain: param }
   sound.master = gain
   sound.pan = { pan: param }
   sound.slide = { gain, filter: { frequency: param } }
   sound.burn = { gain }
   sound.marble = { update() {} }
-  const game = { width: 1440, x: 720, level: 2, state: 'playing' }
+  const game = { width: 1440, x: 720, level: 2, state: 'playing', tension: 0 }
   function volume(changes, paused = false) {
     sound.ctx.currentTime += 2
     sound.update(Object.assign(game, changes), paused)
@@ -194,6 +348,24 @@ test('music keeps its level through danger, victory and the next round', () => {
   assert.equal(volume({ state: 'arriving', level: 3, danger: false }), active)
   assert.equal(volume({}, true), 0)
   assert.equal(volume({}), active)
+})
+
+test('the percussion accelerates near the gate and fades on retreat', () => {
+  const sound = new Sound()
+  sound.drums = {}
+  sound.setGain = (bus, target) => { bus.target = target }
+  const notes = []
+  sound.note = (_, at) => notes.push(at)
+  sound.pulse(0.25, 0)
+  const period = sound.beat
+  sound.pulse(0.5, 0.1)
+  assert.equal(notes.length, 3)
+  sound.pulse(1, period)
+  assert.ok(sound.beat - period < period)
+  assert.equal(sound.drums.target, 1)
+  sound.pulse(0, 1)
+  assert.equal(sound.drums.target, 0)
+  assert.equal(notes.length, 6)
 })
 
 test('biome changes replace music at the fade boundary, ignoring late decodes', async (t) => {

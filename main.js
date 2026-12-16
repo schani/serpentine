@@ -1,18 +1,24 @@
+import './ornaments.css'
 import './style.css'
 import './picker.css'
 import './tablet.css'
 import { SteeringPad, ViewGesture } from './touch.js'
 import { levelPicker } from './picker.js'
-import { colorNames, glacierStart, levels, palette } from './campaign.js'
+import { theme } from './theme.js'
+import { colorNames, glacierStart, levels, palette, relicColors, relicNames } from './campaign.js'
 import { Round, clamp } from './game.js'
 import { Sound } from './audio.js'
+import { FrameTimes } from './resolution.js'
 
 const el = (id) => document.getElementById(id)
 const canvas = el('game'),
   overlay = el('overlay'),
   effects = el('effects')
 const sound = new Sound()
+const profile = new URLSearchParams(location.search).has('perf')
+let timings
 const loading = el('loading')
+const cheats = el('cheats')
 loading.oncancel = (e) => e.preventDefault()
 el('retry').onclick = () => location.reload()
 const store = {
@@ -49,6 +55,12 @@ const heart = (i) => `<svg viewBox="0 0 32 30" aria-hidden="true"><defs>
 <path fill="url(#ruby${i})" stroke="#ffce71" stroke-width="1.45" d="M16 27.5C13 24 2 18 2 10 2 2 11 .1 16 6 21 .1 30 2 30 10 30 18 19 24 16 27.5Z"/>
 <path fill="#ffb69c" d="M5 10Q6 4 12 6L7 10 6 14Z"/><path fill="#910822" opacity=".55" d="M16 8 11 16 16 24 22 16Z"/></svg>`
 
+function showLives(target, offset) {
+  target.innerHTML = Array.from({ length: 3 }, (_, i) => heart(offset + i)).join('')
+  Array.from(target.children).forEach((h, i) => h.classList.toggle('lost', i >= lives))
+  const count = lives === 1 ? '1 life' : lives + ' lives'
+  target.setAttribute('aria-label', target.id === 'hearts' ? 'Pause · ' + count : count)
+}
 function boardWidth() {
   return clamp((850 * canvas.clientWidth) / canvas.clientHeight, 540, 2050)
 }
@@ -60,14 +72,14 @@ function layout() {
   } else renderer.resize()
   renderer.draw(game, 0)
 }
-function audioIcon() {
-  el('sound').classList.toggle('muted', !sound.enabled)
-  el('sound').setAttribute('aria-label', sound.enabled ? 'Mute sound' : 'Enable sound')
+function audioLabel() {
+  el('sound').querySelector('span').textContent = sound.enabled ? 'Mute' : 'Unmute'
 }
 async function start(level, begin = true) {
   const next = new Round(level, boardWidth(), handle)
   sound.setBiome(next.glacier)
   if (begin) sound.start()
+  theme(loading, next.glacier)
   el('load-title').textContent = 'Loading ' + next.name + '…'
   loading.showModal()
   try {
@@ -86,15 +98,17 @@ async function start(level, begin = true) {
   if (!game) requestAnimationFrame(frame)
   impactTime = 0
   game = next
+  if (profile) {
+    timings = new FrameTimes()
+    el('timings').textContent = 'p99 · Waiting for blast or cascade'
+  }
   if (game.width !== boardWidth()) game.resize(boardWidth())
-  el('stage').classList.toggle('glacier', game.glacier)
+  theme(el('stage'), game.glacier)
   paused = false
   showDialog(false)
   effects.replaceChildren()
-  el('level').textContent = 'Level ' + pad(level + 1) + (game.glacier ? ' · ' + game.name : '')
-  el('hearts').innerHTML = Array.from({ length: 3 }, (_, i) => heart(i)).join('')
-  Array.from(el('hearts').children).forEach((h, i) => h.classList.toggle('lost', i >= lives))
-  el('hearts').setAttribute('aria-label', lives + ' lives')
+  el('level').textContent = 'Level ' + pad(level + 1) + ' · ' + game.name
+  showLives(el('hearts'), 0)
   renderer.build(game)
   collection()
   renderer.draw(game, 0)
@@ -105,8 +119,8 @@ async function start(level, begin = true) {
 function refresh() {
   if (touch.matches) {
     steer.style.setProperty('--aim', (100 * game.x) / game.width + '%')
-    el('shoot').style.setProperty('--orb', palette[game.loaded] ?? '#ff6112')
-    el('swap').style.setProperty('--orb', palette[game.reserve] ?? '#ff6112')
+    el('shoot').style.setProperty('--orb', palette[game.loaded] ?? relicColors[game.loaded])
+    el('swap').style.setProperty('--orb', palette[game.reserve] ?? relicColors[game.reserve])
   }
   el('stage').classList.toggle('near-left', game.x < game.width * 0.24)
   el('stage').classList.toggle('alarm', game.danger)
@@ -114,26 +128,25 @@ function refresh() {
   if (game.drain) return
   const m = game.mission
   const objectives = []
-  if (m.time < 5.5) objectives.push(game.chapter.hint)
-  else {
-    const active = m.forges.filter((f) => f.hp)
-    if (active.length)
-      objectives.push(
-        (game.glacier ? 'Spires ×' : 'Forges ×') +
-          active.length +
-          ' · Wave in ' +
-          Math.ceil(Math.min(...active.map((f) => f.left))) +
-          's',
-      )
-    if (m.twins.length) objectives.push('Rear pairs ×' + m.twins.length)
-    if (!objectives.length && m.forges.length) objectives.push('Clear the track')
-  }
+  const active = m.forges.filter((f) => f.hp)
+  if (active.length)
+    objectives.push(
+      (game.glacier ? 'Spires ×' : 'Forges ×') +
+        active.length +
+        ' · Wave in ' +
+        Math.ceil(Math.min(...active.map((f) => f.left))) +
+        's',
+    )
+  if (m.twins.length) objectives.push('Rear pairs ×' + m.twins.length)
+  if (!objectives.length && m.forges.length) objectives.push('Clear the track')
   const status = [
     game.state === 'ready' ? 'Tap or press Enter to begin' : '',
+    game.state === 'playing' && game.gapLesson ? 'Shoot twice here · Wait for the gap' : '',
     ...(game.state === 'ready' ? [] : objectives),
     game.danger ? (game.glacier ? 'Near the whirlpool' : 'Gate in danger') : '',
     game.freeze ? '❄  ' + game.freeze.toFixed(1) + 's' : '',
-    game.fire ? (game.holdFire ? 'Fireball held' : 'Fireball') : '',
+    game.reverse ? 'Reverse ' + game.reverse.toFixed(1) + 's' : '',
+    game.special ? relicNames[game.special] + (game.held ? ' held' : '') : '',
   ]
     .filter(Boolean)
     .join('  ·  ')
@@ -157,8 +170,8 @@ function label(p, title, sub = '') {
   b.onanimationend = () => b.remove()
 }
 function handle(type, p) {
+  sound.play(type, p, game)
   renderer.fx(type, p)
-  sound.play(type, p)
   if (type === 'open') captureMouse()
   if (type === 'breach') {
     impactTime = 0
@@ -171,10 +184,11 @@ function handle(type, p) {
   if (type === 'hit' || type === 'join') impactTime = Math.max(impactTime, 0.033 * p.strength)
   if (type === 'seat') impactTime = Math.max(impactTime, 0.019 * p.strength)
   if (type === 'match') {
+    timings?.match(p)
     impactTime = p.blast || p.depth > 1 ? 0.075 : 0.039
     const text = p.depth > 1 ? 'Chain ×' + p.depth : p.combo >= 3 ? 'Combo ×' + p.combo : ''
     if (text) label(p, text)
-  } else if (type === 'bonus') label(p, { ice: 'Time freeze', flame: 'Fireball' }[p.type])
+  } else if (type === 'bonus') label(p, relicNames[p.type])
   else if (type === 'trick') {
     const title = p.gaps > 1 ? 'Gap ×' + p.gaps : p.tight ? 'Tight gap' : 'Gap shot'
     label({ ...p, y: p.y + 91 }, title, 'Knockback')
@@ -232,7 +246,7 @@ function collection() {
   for (const [i, button] of [...samples.children].entries()) button.hidden = i >= colors
   const choice = store.read(iceGlass ? 'iceStyle' : 'levelStyle', -1)
   const available = game.chapter.styles.includes(finishes[choice])
-  const featured = finishes.indexOf(intro)
+  const featured = finishes.indexOf(game.chapter.appearance ?? intro)
   finish(available ? choice : featured >= 0 ? featured : iceGlass ? 0 : 1)
   playStyle(!available, false)
   sample(renderer.showcase.color % colors)
@@ -262,11 +276,13 @@ el('mix').onclick = () => playStyle(true)
 el('single').onclick = () => playStyle(false)
 let usingMouse = matchMedia('(pointer: fine)').matches
 let requestingLock = false
+let releasingLock = false
 document.addEventListener('pointerdown', (e) => (usingMouse = e.pointerType === 'mouse'), true)
 function playing() {
   return (
     !paused &&
     !picker.open &&
+    !cheats.open &&
     !loading.open &&
     !renderer.orbit &&
     !renderer.preview &&
@@ -288,29 +304,41 @@ async function captureMouse() {
 document.onpointerlockchange = () => {
   const locked = document.pointerLockElement === canvas
   canvas.style.cursor = locked ? 'none' : ''
-  if (locked && !playing()) document.exitPointerLock()
-  if (!locked && playing()) dialog()
+  if (!locked && playing()) {
+    if (releasingLock) captureMouse()
+    else dialog()
+  }
+  releasingLock = false
+  if (locked && !playing()) cancelAim()
 }
 function cancelAim() {
+  if (game) game.buffered = false
   pointer = null
   steering.id = null
   view.points.clear()
   fireOnRelease = false
   axis = 0
-  if (document.pointerLockElement === canvas) document.exitPointerLock()
+  if (document.pointerLockElement === canvas) {
+    releasingLock = true
+    document.exitPointerLock()
+  }
+}
+function toggleView(mode, active) {
+  el('stage').classList.toggle(mode, active)
+  if (paused) {
+    showDialog(!active)
+    if (!active) el('resume').focus({ preventScroll: true })
+  } else if (!active) captureMouse()
 }
 function showcase() {
-  if (paused || renderer.orbit || !game || game.drain) return
+  if (!game || renderer.orbit || game.drain || (paused && overlay.dataset.outcome !== 'paused')) return
   cancelAim()
   renderer.preview = !renderer.preview
-  el('stage').classList.toggle('preview', renderer.preview)
+  toggleView('preview', renderer.preview)
   el('collection').hidden = !renderer.preview
   if (renderer.preview) {
     renderer.showcase.reset()
     styles.children[renderer.marbles.style].focus({ preventScroll: true })
-  } else {
-    el('jewels').blur()
-    captureMouse()
   }
 }
 el('jewels').onclick = showcase
@@ -318,11 +346,10 @@ el('done').onclick = showcase
 el('resetSpin').onclick = () => renderer.showcase.reset()
 
 function inspect() {
-  if (paused || !game || game.drain) return
+  if (!game || game.drain || (paused && overlay.dataset.outcome !== 'paused')) return
   cancelAim()
   renderer.inspect(!renderer.orbit)
-  el('stage').classList.toggle('inspecting', !!renderer.orbit)
-  if (!renderer.orbit) captureMouse()
+  toggleView('inspecting', !!renderer.orbit)
 }
 el('view').onclick = inspect
 el('back').onclick = inspect
@@ -350,15 +377,16 @@ function dialog() {
           : 'Level clear'
       : 'Paused'
   el('location').textContent = 'Level ' + pad(game.level + 1) + ' · ' + game.name
-  el('detail').hidden = !lost
-  el('detail').textContent = lives === 1 ? '1 life left' : lives + ' lives left'
-  const m = game.mission
-  const summary = []
-  if (game.chapter.gaps) summary.push(m.gaps + ' gaps')
-  if (game.chapter.armor) summary.push(m.broken + (game.glacier ? ' frost shells' : ' chains'))
-  el('mission').textContent = won || lost ? summary.join(' · ') : game.chapter.hint
-  el('mission').hidden = !el('mission').textContent
-  el('relicHelp').hidden = !game.chapter.drops.length
+  overlay.dataset.outcome = lost ? 'lost' : won ? 'won' : 'paused'
+  el('detail').hidden = !lost && !won
+  el('lifeCount').textContent = lives === 1 ? '1 life left' : lives + ' lives left'
+  showLives(el('lifeGems'), 3)
+  el('gaps').hidden = !game.chapter.gaps
+  el('gapCount').textContent = game.mission.gaps
+  el('armor').hidden = !game.chapter.armor
+  el('armorCount').textContent = game.mission.broken
+  el('armorName').textContent = game.glacier ? 'Frost shells' : 'Chains'
+  el('mission').textContent = game.chapter.hint
   el('resume').textContent = lost
     ? lives
       ? 'Try again'
@@ -415,13 +443,13 @@ function control(action) {
 function mute() {
   sound.enabled = !sound.enabled
   store.set('audio', +sound.enabled)
-  audioIcon()
+  audioLabel()
   sound.start()
   sound.play('swap')
 }
 el('restart').onclick = () => restart()
 el('resume').onclick = resume
-el('pause').onclick = dialog
+el('hearts').onclick = dialog
 el('sound').onclick = mute
 function handedness(left) {
   document.querySelector('.foot').classList.toggle('left-handed', left)
@@ -510,18 +538,59 @@ canvas.onpointercancel = canvas.onlostpointercapture = (e) => {
   view.points.delete(e.pointerId)
   if (pointer === e.pointerId) cancelAim()
 }
+const items = levels.map((level) => level.debut).filter(Boolean)
+function closeCheats(type) {
+  cheats.close()
+  if (type) {
+    sound.start()
+    game.collect(type)
+    refresh()
+  }
+  last = performance.now()
+  captureMouse()
+}
+for (const [i, type] of items.entries()) {
+  const button = document.createElement('button')
+  button.style.setProperty('--orb', relicColors[type])
+  button.innerHTML = `<kbd>${i + 1}</kbd><i class="${type}"></i>${relicNames[type]}
+    <span>${type === 'reverse' || type === 'ice' ? 'Instant' : 'Next shot'}</span>`
+  button.onclick = () => closeCheats(type)
+  el('items').append(button)
+}
+el('cancel-cheat').onclick = () => closeCheats()
+cheats.oncancel = (e) => {
+  e.preventDefault()
+  closeCheats()
+}
 let swapPressed = false
 window.onkeydown = (e) => {
   if (!game || e.metaKey || e.ctrlKey || e.altKey || picker.open || loading.open) return
   if (game.state === 'draining' && e.code !== 'KeyM') return
+  if (cheats.open) {
+    if (e.repeat) return
+    if (e.code === 'KeyC' || e.key === 'Escape') {
+      e.preventDefault()
+      closeCheats()
+    } else if (/^(Digit|Numpad)[1-9]$/.test(e.code)) {
+      const type = items[Number(e.code.slice(-1)) - 1]
+      if (type) closeCheats(type)
+    }
+    return
+  }
+  if (e.code === 'KeyC' && !e.repeat && playing() && !game.wait) {
+    cheats.showModal()
+    cancelAim()
+    return
+  }
   if (e.code === 'KeyL' && !e.repeat) return chooseLevel()
   if (e.code === 'KeyG' || (renderer.preview && e.key === 'Escape')) {
     if (!e.repeat) showcase()
     return
   }
-  if (!paused && e.code === 'Digit0') playStyle(true)
+  if (!paused && !e.repeat && e.code === 'Digit0') playStyle(true)
   if (
     !paused &&
+    !e.repeat &&
     /^Digit[1-6]$/.test(e.code) &&
     styles.children[Number(e.code.slice(-1)) - 1]?.hidden === false
   ) {
@@ -583,16 +652,26 @@ window.onblur = () => {
   cancelAim()
 }
 document.onvisibilitychange = () => {
-  if (document.hidden && !picker.open && !paused && ['arriving', 'playing'].includes(game?.state)) dialog()
+  if (
+    document.hidden &&
+    !picker.open &&
+    !cheats.open &&
+    !paused &&
+    ['arriving', 'playing'].includes(game?.state)
+  )
+    dialog()
   last = performance.now()
 }
 function frame(now) {
-  const dt = clamp((now - last) / 1000, 0, 0.075)
+  const frameMs = now - last
+  const dt = clamp(frameMs / 1000, 0, 0.075)
   last = now
   if (loading.open) return requestAnimationFrame(frame)
   if (renderer.orbit || renderer.preview) {
     renderer.draw(game, dt)
-  } else if (!paused && !picker.open) {
+  } else if (!paused && !picker.open && !cheats.open) {
+    const report = timings?.sample(frameMs)
+    if (report) el('timings').textContent = report
     if (axis) game.move(game.x + axis * dt * game.width * 0.7)
     const hold = Math.min(impactTime, dt)
     impactTime -= hold
@@ -600,19 +679,23 @@ function frame(now) {
     let remain = elapsed
     while (remain > 0) {
       const step = Math.min(remain, 1 / 120)
-      game.tick(step)
+      game.tick(step, step * (dt / elapsed))
       remain -= step
     }
     const impacts = renderer.draw(game, dt, elapsed)
-    sound.debris(impacts)
+    sound.debris(impacts, game)
     refresh()
     if (game.state === 'won' || game.state === 'lost') {
       if (game.state === 'lost') lives--
       dialog()
     }
   }
-  sound.update(game, picker.open || paused || !!renderer.orbit || renderer.preview, document.hidden)
+  sound.update(
+    game,
+    picker.open || cheats.open || paused || !!renderer.orbit || renderer.preview,
+    document.hidden,
+  )
   requestAnimationFrame(frame)
 }
-audioIcon()
+audioLabel()
 openPicker(initialLevel, true)

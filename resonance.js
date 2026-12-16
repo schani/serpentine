@@ -106,6 +106,12 @@ export function synthesize(rate) {
   return { roll: roll.subarray(0, roll.length - n), rail, thud }
 }
 
+// Spread the middle of the board while keeping a little sound in the far ear.
+export function stereoPan(x, width) {
+  const offset = Math.max(-0.5, Math.min(0.5, x / width - 0.5))
+  return 0.96 * Math.sin(Math.PI * offset)
+}
+
 export class MarbleSound {
   constructor(ctx, out) {
     this.ctx = ctx
@@ -114,6 +120,7 @@ export class MarbleSound {
     this.lastCut = new WeakMap()
     this.rail = this.buffer(samples.rail)
     this.thud = this.buffer(samples.thud)
+    this.swell = this.buffer(samples.thud.slice().reverse())
     this.roll = ctx.createBufferSource()
     this.roll.buffer = this.buffer(samples.roll)
     this.roll.loop = true
@@ -158,10 +165,11 @@ export class MarbleSound {
     for (const ball of game.balls) {
       const last = this.previous.get(ball)
       this.previous.set(ball, ball.d)
-      if (!active || ball.d < 0 || last === undefined || ball.contact) continue
+      if (!active || ball.d < 0 || last === undefined || ball.contact || ball.pull) continue
       const d = Math.abs(ball.d - last) / game.size
       if (d > dt * 85) continue
-      center += d * game.rail.at(ball.d, ball.lane).x
+      const p = game.rail.at(ball.d, ball.lane)
+      center += d * game.projection.screenX(p.x, p.y, game.size * 0.66)
       travel += d
       count++
     }
@@ -171,6 +179,6 @@ export class MarbleSound {
     const level = Math.min(1, 0.4 + count * 0.085) * rate * 0.21
     this.level.gain.setTargetAtTime(level, t, active ? 0.065 : 0.025)
     this.roll.playbackRate.setTargetAtTime(0.57 + rate * 0.89, t, 0.08)
-    if (travel) this.pan.pan.setTargetAtTime((center / travel / game.width - 0.5) * 0.84, t, 0.13)
+    if (travel) this.pan.pan.setTargetAtTime(stereoPan(center / travel, game.width), t, 0.065)
   }
 }

@@ -275,6 +275,7 @@ export class DebrisWorld {
         mass: body.mass(),
         x: p.x * this.size,
         y: 850 - p.y * this.size,
+        z: p.z * this.size,
       })
     }
     const target = new T.Vector3()

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { Round } from './game.js'
+import { Round, reverseTime } from './game.js'
 import { levels } from './campaign.js'
 
 const fireball = levels.findIndex((l) => l.intro === 'Fireball')
@@ -51,15 +51,73 @@ test('catching ice and flame freezes the train and loads one fireball', () => {
   game.drops = ['ice', 'flame'].map((type) => ({ type, x: game.x, y: game.base, v: 100 }))
   game.tick(0.005)
   assert.equal(game.freeze, 5)
-  assert.equal(game.fire, 1)
+  assert.equal(game.special, 'flame')
   const d = game.balls[0].d
   run(game, 1)
   assert.equal(game.balls[0].d, d)
   game.move(game.rail.at(d).x)
   game.shoot()
   run(game, 2)
-  assert.equal(game.fire, 0)
+  assert.equal(game.special, null)
   assert.equal(game.state, 'won')
+})
+
+test('Reverse pulls the same marbles into the source, brakes, then feeds them back in order', () => {
+  const g = setup(Array.from({ length: 28 }, (_, i) => i % 4))
+  g.placeTrain(25 * g.size)
+  const original = g.balls.slice()
+  const front = original.at(-1)
+  let returns = 0
+  g.emit = (type, p) => {
+    if (type !== 'return') return
+    assert.equal(p.x, g.rail.at(0).x)
+    assert.ok(p.speed > 0)
+    returns++
+  }
+  g.drops = [{ type: 'reverse', x: g.x, y: g.base, v: 10 }]
+  g.tick(1 / 120)
+  assert.equal(g.reverse, reverseTime)
+  const progress = g.progress
+  run(g, 0.71)
+  const start = front.v
+  run(g, 1)
+  const peak = front.v
+  run(g, reverseTime - 1.71)
+  assert.ok(peak < start && start < 0 && front.v > peak && front.v < 0)
+  assert.ok(Math.abs(peak / g.size + 3) < 0.06)
+  assert.ok(returns >= 7 && returns <= 9)
+  assert.ok(Math.abs(front.d / g.size - 17) < 0.24)
+  run(g, 1)
+  assert.equal(g.reverse, 0)
+  assert.ok(front.v > 0)
+  run(g, 35)
+  assert.ok(original[0].d >= 0)
+  assert.equal(g.progress, progress)
+  assert.deepEqual(g.balls, original)
+})
+
+test('a short train can disappear entirely into the source without ending the level', () => {
+  const g = setup([2, 0, 1])
+  g.placeTrain(3 * g.size)
+  g.reverse = reverseTime
+  run(g, 1.96)
+  assert.equal(g.state, 'playing')
+  assert.ok(g.balls.every((b) => b.d < 0))
+  assert.equal(g.target(g.x), null)
+  run(g, 2)
+  assert.ok(g.balls.every((b) => b.d > 0))
+})
+
+test('shots still hit and clear pairs while the train is reversing', () => {
+  const g = setup([0, 0, 2, 3])
+  g.rail.at = (d) => ({ x: 720, y: 1200 - d, angle: -Math.PI / 2 })
+  g.reverse = reverseTime
+  g.current = 0
+  g.move(720)
+  g.shoot()
+  run(g, 1)
+  assert.ok(g.reverse > 0)
+  assert.deepEqual(g.balls.map((b) => b.color), [2, 3])
 })
 
 test('the gate swallows the final marble before a retry waits for input', () => {
@@ -150,29 +208,29 @@ test('fire replaces the loaded marble and survives swaps until spent', () => {
   game.next = 1
   game.drops = [{ type: 'flame', x: game.x, y: game.base, v: 10 }]
   game.tick(0.001)
-  assert.equal(game.loaded, 'fire')
+  assert.equal(game.loaded, 'flame')
   game.swap()
   assert.equal(game.loaded, 0)
-  assert.equal(game.reserve, 'fire')
+  assert.equal(game.reserve, 'flame')
   game.swap()
   game.shoot()
-  assert.equal(game.shots[0].color, 'fire')
+  assert.equal(game.shots[0].color, 'flame')
   assert.equal(game.shots[0].fire, true)
   assert.equal(game.loaded, 0)
   assert.equal(game.reserve, 1)
-  assert.equal(game.fire, 0)
+  assert.equal(game.special, null)
 })
 
 test('a normal shot with fire held advances the color queue and reloads fire', () => {
   const game = setup([0, 1, 2])
   game.current = 0
   game.next = 2
-  game.fire = 1
+  game.special = 'flame'
   game.swap()
   game.shoot()
   assert.equal(game.shots[0].color, 0)
   assert.equal(game.shots[0].fire, false)
-  assert.equal(game.loaded, 'fire')
+  assert.equal(game.loaded, 'flame')
   assert.equal(game.reserve, 2)
 })
 
@@ -281,7 +339,7 @@ test('a bonus stays inside a breaking marble until the shell separates, then arc
   const g = setup([1, 1, 1, 1, 2], fireball)
   const armored = g.balls[2]
   armored.bound = true
-  g.directMatches = 7
+  g.matchesToDrop = 1
   g.clear(0, 3)
   const drop = g.drops[0]
   const shell = g.fractures.find((p) => p.core)
@@ -314,7 +372,7 @@ test('a bonus stays inside a breaking marble until the shell separates, then arc
 test('an off-center pickup falls straight from the match into the launcher', () => {
   const g = setup([1, 1, 1, 2], fireball)
   const p = g.rail.at(g.balls[1].d)
-  g.directMatches = 7
+  g.matchesToDrop = 1
   g.clear(0, 2)
   const drop = g.drops[0]
   g.move(g.projection.screenX(p.x, p.y, g.size * 0.66))
@@ -525,8 +583,34 @@ test('shooting immediately launches the loaded marble and respects the cooldown'
   assert.equal(g.shots[0].serial, id)
   assert.equal(g.shots[0].speed, 1450)
   run(g, 0.15)
-  g.fire = 1
+  g.special = 'flame'
   g.shoot()
   assert.equal(g.shots.at(-1).speed, 1320)
-  assert.equal(g.fire, 0)
+  assert.equal(g.special, null)
+})
+
+test('one late tap survives impact slowdown, early taps and swaps do not queue shots', () => {
+  for (const action of ['early', 'swap', 'late']) {
+    const g = setup([1, 2, 3])
+    const fired = []
+    g.emit = (type, p) => { if (type === 'shoot') fired.push(p.serial) }
+    g.shoot()
+    for (let i = 0; i < 36; i++) {
+      if (i === (action === 'early' ? 6 : 10)) {
+        g.shoot()
+        g.shoot()
+        if (action === 'swap') g.swap()
+      }
+      g.tick(0.17 / 120, 1 / 120)
+      assert.equal(fired.length, action === 'late' && i >= 15 ? 2 : 1)
+    }
+  }
+})
+
+test('the music follows the distance to the exit in either direction', () => {
+  const g = setup([1])
+  for (const [distance, tension] of [[14, 0], [6, 0.5], [0, 1], [12, 0]]) {
+    g.placeTrain(g.rail.length - distance * g.size)
+    assert.ok(Math.abs(g.tension - tension) < 1e-6)
+  }
 })

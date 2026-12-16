@@ -1,7 +1,8 @@
 import * as T from 'three'
-import { relic, tints } from './relics.js'
+import { relic, specialOrb } from './relics.js'
+import { Fields } from './fields.js'
 import { Fragments, physicsReady } from './fragments.js'
-import { blastTravel, breakTime } from './game.js'
+import { blastTravel, breakTime, reloadTime } from './game.js'
 import { gate } from './gates.js'
 import { machinery } from './machinery.js'
 import { flame, molten } from './fire.js'
@@ -9,7 +10,7 @@ import { art, world, launcher, loadArt } from './world.js'
 import { glacier, iceGate } from './glacier.js'
 import { Marbles, Showcase } from './marbles.js'
 import { alloy, track } from './materials.js'
-import { palette } from './campaign.js'
+import { palette, relicColors as tints } from './campaign.js'
 import { Resolution } from './resolution.js'
 
 const put = (parent, obj, x = 0, y = 0, z = 0) => {
@@ -63,6 +64,7 @@ export class Renderer {
     this.gl.shadowMap.type = T.PCFShadowMap
     this.time = { value: 0 }
     this.env = art.valley
+    this.jade = new T.Color(tints.reverse)
     this.soft = gradientTexture([
       [0, 1],
       [0.1, 0.78],
@@ -190,6 +192,7 @@ export class Renderer {
     this.turn = new T.Quaternion()
     this.shake = 0
     this.gatePulse = 0
+    this.sourcePulse = 0
     this.pool = []
     this.glimmers = []
     this.icy = game.glacier
@@ -228,10 +231,12 @@ export class Renderer {
       this.marbles,
       this.env,
     )
+    this.sourceTime = { value: this.time.value }
+    this.reverseGlow = 0
     this.gates = [false, true].map((end) => {
       const { group, light, advance } = this.icy
         ? iceGate(metals, end, game, mirror.uniforms)
-        : gate(metals, end, this.time, game.rail, s)
+        : gate(metals, end, end ? this.time : this.sourceTime, game.rail, s)
       scene.add(group)
       const shadow = mesh(
         group,
@@ -259,7 +264,7 @@ export class Renderer {
         0,
         41,
       )
-      return { glow, light, advance }
+      return { glow, light, advance, original: light.color.clone(), haloColor: glow.material.color.clone() }
     })
     this.weapon = put(scene, launcher(metals, this.icy), 0, 0, 54)
     this.weapon.scale.setScalar((s / 52) * (this.icy ? 0.68 : 0.635))
@@ -326,19 +331,24 @@ export class Renderer {
     this.splash = put(scene, new T.PointLight(0xff8b1c, 0, s * 8, 2))
     this.strike = put(scene, new T.PointLight(0xffedbf, 0, s * 3, 2))
     this.relicLight = put(scene, new T.PointLight(0xff811b, 0, 5 * s, 2))
-    this.relics = Object.fromEntries(
-      Object.keys(tints).map((type) => [
-        type,
-        relic(scene, type, this.time, (parent, color, size) =>
-          halo(parent, this.soft, color, size, 0.72, 0, 0, 0),
-        ),
-      ]),
-    )
+    this.fields = new Fields(scene, s)
+    this.relics = []
     this.loaded = halo(scene, this.soft, 0xff7b11, 160, 0, 0, 0, 119)
     if (this.icy)
       scene.traverse((o) => {
         if (o.isLight) o.layers.enable(1)
       })
+  }
+  orb(type) {
+    const free = this.relics.find((o) => o.type === type && !o.group.visible)
+    if (free) return free
+    const glow = (parent, color, size) => halo(parent, this.soft, color, size, 0.72, 0, 0, 0)
+    const item = ['flame', 'reverse', 'ice'].includes(type)
+      ? relic(this.scene, type, this.time, glow)
+      : specialOrb(this.scene, type, this.time, glow, this.env)
+    item.type = type
+    this.relics.push(item)
+    return item
   }
   flash(x, y, color, radius) {
     const f = this.lights[this.lightIndex++ % this.lights.length]
@@ -348,6 +358,23 @@ export class Renderer {
     f.material.opacity = 1.18
   }
   fx(type, p) {
+    if (type === 'lightning' || type === 'meteor' || type === 'lodestone' || type === 'quicksilver') {
+      const s = this.size
+      const heavy = type === 'meteor'
+      const color = type === 'quicksilver' ? palette[p.color] : tints[type]
+      if (type === 'lightning') this.fields.zap(p)
+      this.flash(p.x, p.y, color, s * (heavy ? 4.2 : 2.7))
+      this.splash.position.set(p.x, 850 - p.y, s * 1.58 + (p.height || 0))
+      this.splash.color.set(color)
+      this.splash.intensity = (heavy ? 76 : 38) * s * s
+      this.shake = heavy ? 7 : type === 'lightning' ? 1.5 : 3.2
+      this.fx('bonus', { ...p, tint: color })
+      return
+    }
+    if (type === 'return') {
+      this.sourcePulse = Math.min(1, p.speed / 3)
+      return
+    }
     if (type === 'breach' || type === 'swallow') {
       const heavy = type === 'breach' || p.last
       this.gatePulse = heavy ? 1.6 : 0.65
@@ -408,8 +435,8 @@ export class Renderer {
     }
     if (type === 'shoot') {
       this.swap = 0
-      this.reload = 0.133
-      this.kick += p.fire ? 88 : 61
+      this.reload = reloadTime
+      this.kick += p.color === 'meteor' ? 124 : p.fire ? 88 : 61
     }
     if (type === 'hit' || type === 'join') {
       const s = this.size
@@ -473,7 +500,10 @@ export class Renderer {
     if (type === 'match') this.shake = p.blast || p.depth > 1 ? 6 : 2
     if (type === 'won') this.shake = 10
     if (type === 'shoot' || type === 'bonus' || type === 'won') {
-      const color = p.fire || p.blast ? '#ff5800' : p.tint || tints[p.type] || palette[p.color] || '#ffca54'
+      const color =
+        p.fire || p.blast
+          ? '#ff5800'
+          : p.tint || tints[p.type] || tints[p.color] || palette[p.color] || '#ffca54'
       const start = type === 'shoot' ? this.projection.worldX(p.x, p.y, this.size * 0.946) : p.x
       this.flash(start, p.y, color, type === 'shoot' ? this.size * 1.8 : 220)
       for (let i = 0; i < (type === 'won' ? 120 : type === 'shoot' ? 7 : 18); i++) {
@@ -532,11 +562,11 @@ export class Renderer {
     return (0.5 * s * this.projection.scale(y, z)) / this.projection.scale(490, s * 0.66)
   }
   chamber(game, x, y, s, t, dt) {
-    const fire = game.loaded === 'fire'
+    const color = tints[game.loaded]
     this.swap = Math.max(0, this.swap - dt)
-    this.reload = Math.max(0, this.reload - dt)
+    if (this.reload) this.reload = game.cooldown
     const u = this.swap / 0.18,
-      load = this.reload / 0.133
+      load = this.reload / reloadTime
     const from = T.MathUtils.smootherstep(u, 0, 1)
     const shift = from + load * load
     const offset = this.icy ? 1.53 : 0.66
@@ -544,7 +574,8 @@ export class Renderer {
     const z = s * 0.946
     const radius = this.ammoRadius(s, game.base, z)
     const ammo = (x, y, z, r, color, angle, id) => {
-      if (color === 'fire') this.fireball(x, y, z, r)
+      if (color === 'flame') this.fireball(x, y, z, r)
+      else if (tints[color]) this.orb(color).update(x, y, z, r, t, 1, r < s * 0.22 ? 'reserve' : 'loaded')
       else this.ball(x, y, z, r, color, 0, id).rotation.set(this.projection.tilt + 0.12, angle, 0)
     }
     ammo(
@@ -564,12 +595,16 @@ export class Renderer {
         T.MathUtils.lerp(s * 0.149, radius, from) * (1 - load ** 3),
         game.reserve,
         (1 - from) * 2,
-        game.fire ? game.currentId : game.nextId,
+        game.special ? game.currentId : game.nextId,
       )
     this.ember.position.set(x, 850 - y, z + 21)
-    this.ember.intensity = fire ? s * s * (7 + 1.25 * Math.sin(t * 17)) : 0
+    this.ember.color.set(color ?? 0xff770f)
+    this.ember.intensity = color ? s * s * (7 + 1.25 * Math.sin(t * 17)) : 0
     this.loaded.position.set(x, 850 - y, z + 30)
-    this.loaded.material.opacity = fire ? 0.77 + 0.14 * Math.sin(t * 15) : 0.025
+    this.loaded.material.color.set(color ?? 0xff7b11)
+    this.loaded.material.opacity = color
+      ? (game.loaded === 'flame' ? 0.77 : 0.18) + 0.1 * Math.sin(t * 15)
+      : 0.025
     this.loaded.scale.set(2.5 * s, 2.5 * s, 1)
   }
   draw(game, dt, elapsed = dt) {
@@ -583,6 +618,11 @@ export class Renderer {
     this.used = 0
     this.fireCount = 0
     const fork = rail.fork
+    this.reverseGlow = T.MathUtils.damp(this.reverseGlow, game.reverse ? 1 : 0, 8, dt)
+    for (const item of this.relics) item.group.visible = false
+    const power = this.reverseGlow
+    const flow = dt * (1 - 1.78 * power)
+    this.sourceTime.value += flow
     this.rail.reflect(
       fork ? game.balls.filter((b) => !b.lane || b.d < fork.start || b.d > fork.end) : game.balls,
     )
@@ -591,7 +631,9 @@ export class Renderer {
       if (b.d < 0) continue
       const d = b.d,
         p = game.position(b)
-      const r = s * 0.501 * T.MathUtils.smoothstep(d / s, -0.18, 0.89)
+      const rise = T.MathUtils.smoothstep(d / s, -0.18, 0.89)
+      const r = s * 0.501 * T.MathUtils.lerp(rise, 1, power)
+      p.height -= power * s * 1.54 * (1 - rise)
       if (game.drain && this.icy) {
         const u = T.MathUtils.smoothstep(d - rail.length, -game.basin.x, 0.65 * s)
         if (u > 0) {
@@ -630,7 +672,8 @@ export class Renderer {
         spin.entry = null
         spin.d = d
       }
-      let travel = d - spin.d
+      const displayed = p.travel ?? d
+      let travel = displayed - spin.d
       this.axis.set(Math.sin(p.angle), Math.cos(p.angle), 0)
       if (spin.entry) {
         const dx = p.x - spin.entry.x,
@@ -639,14 +682,30 @@ export class Renderer {
         this.axis.set(dy, dx, 0).normalize()
         spin.entry = b.contact ? p : null
       }
+      if (b.pull?.jump && b.flight?.delay <= 0 && !b.pull.struck)
+        travel = this.orbit ? 0 : b.pull.spin * s * elapsed
       if (travel) {
         this.turn.setFromAxisAngle(this.axis, travel / (s * 0.5))
         spin.q.premultiply(this.turn).normalize()
       }
-      spin.d = d
+      spin.d = displayed
       body.quaternion.copy(spin.q)
+      if (b.contact?.silver || b.contact?.magnetic) {
+        const u = b.contact.age / b.contact.duration
+        const type = b.contact.silver ? 'quicksilver' : 'lodestone'
+        this.orb(type).update(p.x, p.y, body.position.z, r, t, 1, 'absorb', u)
+      }
       this.fragments.marble(b, body.position, r)
       if (b.bound) this.machines.bind(body)
+    }
+    for (const m of game.magnets) {
+      if (m.attracted.length < 2 || !game.balls.includes(m.hit)) continue
+      const p = game.position(m.hit)
+      const close = Math.max(0, 1 - m.age / 0.14) ** 2
+      const x = p.x + s * close * m.dx
+      const y = p.y + s * close * m.dy
+      const z = s * 0.66 + p.height
+      this.orb('lodestone').update(x, y, z, s * 0.51, t, 1, 'absorb', m.age / m.duration)
     }
     for (const p of game.fractures) {
       const radius = p.radius ?? s * 0.5
@@ -691,7 +750,7 @@ export class Renderer {
       const shot = game.shots[i]
       trace.visible = !!shot
       if (!shot) continue
-      trace.material.color.set(shot.fire ? '#ff7a17' : palette[shot.color])
+      trace.material.color.set(tints[shot.color] ?? palette[shot.color])
       trace.material.opacity = 0.93
       trace.position.set(this.projection.worldX(shot.x, shot.y + 40, 49), 850 - shot.y - 40, 49)
       trace.scale.set(s * 1.45, s * 4.2, 1)
@@ -705,10 +764,16 @@ export class Renderer {
       const z = s * (0.66 + f * 0.286)
       const px = this.projection.worldX(a.x, a.y, z)
       const radius = T.MathUtils.lerp(s * 0.5, this.ammoRadius(s, base, 0.946 * s), f)
-      if (a.fire) {
-        this.fireball(px, a.y, z, radius, true)
-        this.projectile.position.set(px, 850 - a.y, z + s * 0.45)
-        this.projectile.intensity = s * s * (87 + 9 * Math.sin(t * 33))
+      if (tints[a.color]) {
+        const hot = a.fire || a.color === 'meteor'
+        if (a.fire) this.fireball(px, a.y, z, radius, true)
+        else {
+          const r = a.color === 'meteor' ? radius * (1.48 - 0.48 * f) : radius
+          this.orb(a.color).update(px, a.y, z + r - radius, r, t, 1, 'shot')
+        }
+        this.projectile.color.set(tints[a.color])
+        this.projectile.position.set(px, 850 - a.y, z + s * 0.58)
+        this.projectile.intensity = s * s * ((hot ? 87 : 32) + 9 * Math.sin(t * 33))
       } else
         this.ball(px, a.y, z, radius, a.color, 0, a.serial).rotation.set(
           this.projection.tilt + 0.12 + (a.y - base) / (s * 0.5),
@@ -716,7 +781,6 @@ export class Renderer {
           0,
         )
     }
-    for (const item of Object.values(this.relics)) item.group.visible = false
     this.relicLight.intensity = 0
     for (const drop of game.drops) {
       const z = drop.z * s
@@ -728,9 +792,10 @@ export class Renderer {
       this.relicLight.intensity = s * s * reveal * (9 + 2 * Math.sin(drop.age * 12) + 17 * (1 - opening))
       if (drop.age < 0) continue
       const r = s * (0.33 + 0.09 * opening)
-      this.relics[drop.type].update(px, drop.y, z, r, drop.age, opening)
+      this.orb(drop.type).update(px, drop.y, z, r, drop.age, opening)
       if (drop.type === 'flame') this.fireball(px, drop.y, z, r, false, z - r, opening)
     }
+    this.fields.draw(game, t, dt, this.relics)
     for (let i = this.fireCount; i < this.flames.length; i++) this.flames[i].visible = false
     for (let i = this.used; i < this.pool.length; i++) {
       const { body, shadow } = this.pool[i]
@@ -745,7 +810,8 @@ export class Renderer {
     this.camera.position.x += this.shake * Math.sin(t * 103) * 0.55
     this.camera.position.y += this.shake * Math.cos(t * 81) * 0.54
     this.gatePulse *= Math.exp(-12 * dt)
-    this.gates.forEach(({ glow: g, light, advance }, i) => {
+    this.sourcePulse *= Math.exp(-13 * dt)
+    this.gates.forEach(({ glow: g, light, advance, original, haloColor }, i) => {
       const danger = i && game.danger
       g.material.opacity =
         !i && game.state === 'arriving'
@@ -753,8 +819,13 @@ export class Renderer {
           : danger
             ? 1.65 + 0.72 * Math.sin(t * 10)
             : 0.63 + 0.16 * Math.sin(t * 4 + i)
-      const pulse = i ? this.gatePulse : 0
-      advance?.(dt, danger, pulse)
+      const pulse = i ? this.gatePulse : this.sourcePulse
+      if (!i) {
+        light.color.copy(original).lerp(this.jade, power)
+        g.material.color.copy(haloColor).lerp(this.jade, power)
+        g.material.opacity += power * 0.15 + pulse * 0.35
+      }
+      advance?.(i ? dt : flow, danger, pulse)
       if (danger && game.drain) g.material.opacity = 1.1 + pulse * 0.8
       if (this.icy) g.material.opacity *= i ? 0.28 : 0.54
       g.scale.setScalar(52 * (danger ? 4.3 : 3.1))

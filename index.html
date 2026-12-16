@@ -23,38 +23,16 @@
           aria-label="Serpentine marble game. Move sideways, shoot to match three, and keep the marbles out of the exit."
         ></canvas>
         <div id="effects"></div>
+        <output id="timings"></output>
       </div>
       <header>
-        <div id="hearts" aria-label="3 lives"></div>
+        <button id="hearts" aria-haspopup="dialog" title="Pause (Esc)"></button>
         <div class="title">
-          <h1>Serpentine</h1>
+          <h1 class="winged">Serpentine</h1>
           <div class="level">
             <i></i><button id="level" aria-haspopup="dialog" title="Choose a level (L)">Level 01</button
             ><i></i>
           </div>
-        </div>
-        <div class="tools">
-          <button id="jewels" class="round" aria-label="Choose marbles">
-            <svg viewBox="0 0 24 24">
-              <circle cx="12" cy="12" r="9" />
-              <path d="M6 11a6 6 0 0 1 5-5M4 16Q15 18 17 5M9 20q10-3 11-11" />
-            </svg>
-          </button>
-          <button id="view" class="round desktop" aria-label="Inspect board" title="Inspect board (V)">
-            <svg viewBox="0 0 24 24">
-              <path d="M12 2 2.9 7v10L12 22l9.1-5V7L12 2zm0 20V12L3 7m9 5 9-5" />
-            </svg>
-          </button>
-          <button id="sound" class="round" aria-label="Mute sound" title="Sound (M)">
-            <svg viewBox="0 0 24 24">
-              <path d="M3 9h4l5-4v14l-5-4H3Z" fill="currentColor" />
-              <path class="on" d="M15 8q4 4 0 8m3-11q7 7 0 14" />
-              <path class="off" d="m16 9 6 6m0-6-6 6" />
-            </svg>
-          </button>
-          <button id="pause" class="round" aria-label="Pause" title="Pause and release mouse (Esc)">
-            <svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" stroke-width="4.4" /></svg>
-          </button>
         </div>
       </header>
       <div class="foot">
@@ -86,48 +64,89 @@
       <div id="effectLabel"></div>
       <div id="collection" hidden role="dialog" aria-modal="true" aria-label="Choose marbles">
         <div>
-          <h2>Marbles</h2>
+          <h2 class="winged">Marbles</h2>
           <div id="finishes"></div>
         </div>
         <footer>
           <div id="swatches"></div>
           Drag to rotate · <button id="resetSpin">Reset view</button>
-          <div>
-            <button id="mix" aria-pressed="true">Level mix</button> ·
+          <div class="modes">
+            <button id="mix" aria-pressed="true">Level mix</button>
             <button id="single">Use this style</button>
           </div>
         </footer>
         <button id="done" class="round" aria-label="Back to game">×</button>
       </div>
+      <dialog id="cheats" aria-labelledby="cheat-title">
+        <h2 class="winged" id="cheat-title">Item cheats</h2>
+        <div id="items"></div>
+        <button id="cancel-cheat">Back to game <kbd>C</kbd></button>
+      </dialog>
       <div id="overlay" hidden>
         <section role="dialog" aria-modal="true" aria-labelledby="status">
+          <div class="crest" aria-hidden="true"></div>
           <small id="location"></small>
           <h2 id="status"></h2>
-          <p id="detail"></p>
-          <p id="mission"></p>
+          <div id="detail">
+            <div><b id="lifeGems"></b><span id="lifeCount"></span></div>
+            <div id="gaps">
+              <b>
+                <svg viewBox="0 0 32 32" aria-hidden="true">
+                  <circle cx="6" cy="16" r="4.5"/><circle cx="26" cy="16" r="4.5"/>
+                  <path d="M16 27V4m-6 6 6-6 6 6"/>
+                </svg>
+                <span id="gapCount"></span>
+              </b>
+              Gaps
+            </div>
+            <div id="armor">
+              <b>
+                <svg viewBox="0 0 32 32" aria-hidden="true">
+                  <path class="link" d="m11 16-5 5a4 4 0 0 0 6 6l5-5m-2-12 5-5a4 4 0 0 1 6 6l-5 5M11 4l1 5M4 11l5 1m11 11 1 5m2-8 5 1"/>
+                  <path class="frost" d="M16 2v28M4 9l24 14M4 23 28 9M11 5l5 4 5-4m0 22-5-4-5 4M4 15l6-3-1-6m14 20-1-6 6-3M4 17l6 3-1 6m14-20-1 6 6 3"/>
+                </svg>
+                <span id="armorCount"></span>
+              </b>
+              <span id="armorName"></span>
+            </div>
+          </div>
           <div class="help">
-            <p>Match 3 or more before the marbles reach the exit. <span id="relicHelp">Catch falling relics with your wings.</span></p>
+            <p id="mission"></p>
             <p class="desktop">
-              Click or press Enter to shoot · X or right-click to swap<br />
-              Esc to pause and release the mouse
+              Click or <kbd>Enter</kbd> to shoot &nbsp; · &nbsp; <kbd>X</kbd> or right-click to swap<br />
+              <kbd>Esc</kbd> to pause and release the mouse
             </p>
             <p class="mobile">Drag to aim and release to fire. Tap Swap to change colors.</p>
             <p class="pad-help">Tap the board to fire, or slide on the pad and tap Shoot. Swap changes your marble.</p>
             <button id="hand" aria-pressed="false">Left-handed controls</button>
           </div>
-          <button id="resume">Resume</button>
-          <button id="restart">Restart run</button>
-          <button id="choose" aria-haspopup="dialog">Choose a level <kbd>L</kbd></button>
+          <div class="secondary" id="options">
+            <button id="jewels">Marbles <kbd>G</kbd></button>
+            <button id="view">Inspect <kbd>V</kbd></button>
+            <button id="sound"><span></span> <kbd>M</kbd></button>
+          </div>
+          <button id="resume" class="primary">Resume</button>
+          <div class="secondary">
+            <button id="restart">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v6h6M3 10a9 9 0 1 1 1 7"/></svg>
+              Restart run
+            </button>
+            <button id="choose" aria-haspopup="dialog">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3zm11 0h7v7h-7zM3 14h7v7H3zm11 0h7v7h-7z"/></svg>
+              Choose a level <kbd>L</kbd>
+            </button>
+          </div>
         </section>
       </div>
     </main>
     <dialog id="loading" aria-labelledby="load-title">
+      <div class="crest" aria-hidden="true"></div>
       <h2 id="load-title"></h2>
-      <button id="retry" hidden>Reload</button>
+      <button id="retry" class="primary" hidden>Reload</button>
     </dialog>
     <dialog id="picker" aria-labelledby="pick-title">
       <div class="atlas">
-        <h2>Serpentine</h2>
+        <h2 class="winged">Serpentine</h2>
         <h3 id="pick-title" hidden>Choose a level</h3>
         <div class="biomes" role="group" aria-label="Biome"></div>
         <div class="tracks"></div>

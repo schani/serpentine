@@ -27,3 +27,25 @@ export class Resolution {
     return Math.min(max, Math.max(1, this.scale * max))
   }
 }
+
+// Measure the frames presented after a match, including stalls longer than
+// the simulation's time cap. A later cascade extends the sampling window.
+export class FrameTimes {
+  samples = []
+  remaining = 0
+  match({ blast, depth }) {
+    if (!blast && depth < 2) return
+    if (!this.remaining) this.samples.length = 0
+    this.kind = blast ? 'Blast' : 'Cascade ×' + depth
+    this.remaining = 2000
+  }
+  sample(ms) {
+    if (!this.remaining || ms <= 0) return
+    this.samples.push(ms)
+    this.remaining = Math.max(0, this.remaining - ms)
+    if (this.remaining && this.samples.length % 15) return
+    const sorted = this.samples.slice().sort((a, b) => a - b)
+    const p99 = sorted[Math.ceil(sorted.length * 0.99) - 1]
+    return this.kind + ' · p99 ' + p99.toFixed(1) + ' ms · ' + sorted.length + ' frames'
+  }
+}

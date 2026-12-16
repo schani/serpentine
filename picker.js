@@ -1,10 +1,7 @@
 import { makePath } from './game.js'
 import { boardPieces } from './mechanics.js'
 import { biomes, glacierStart, levels, palette } from './campaign.js'
-import valley from './valley.webp'
-import stone from './temple.webp'
-import cathedral from './cathedral.webp'
-import floe from './floe.webp'
+import { theme } from './theme.js'
 
 function preview(chapter, level) {
   const { glacier: icy, colors } = chapter
@@ -28,11 +25,14 @@ function preview(chapter, level) {
   }
   ctx.lineCap = 'round'
   ctx.lineJoin = 'round'
+  const edge = ctx.createLinearGradient(0, 0, 1200, 800)
+  const sheen = icy ? ['#528bc6', '#ddffff', '#5999d7'] : ['#b06422', '#fff2ad', '#c28731']
+  for (let i = 0; i < 7; i++) edge.addColorStop(i / 6, sheen[i % 3])
   for (const [width, color] of [
-    [76, '#010905'],
-    [63, icy ? '#418fb9' : '#9c5d24'],
-    [53, icy ? '#e2f7ff' : '#ffe5a1'],
-    [38, icy ? '#103551' : '#040e11'],
+    [81, '#010905'],
+    [70, edge],
+    [52, icy ? '#185180' : '#573014'],
+    [42, icy ? '#132d4c' : '#080f10'],
   ]) {
     ctx.strokeStyle = color
     ctx.lineWidth = width
@@ -43,13 +43,13 @@ function preview(chapter, level) {
     if (gate) {
       ctx.save()
       ctx.translate(x, y)
-      ctx.fillStyle = icy ? '#c5f8ff' : '#ffd373'
+      ctx.fillStyle = edge
       ctx.shadowColor = color
-      ctx.shadowBlur = 45
+      ctx.shadowBlur = 21
       ctx.beginPath()
-      for (let i = 0; i < 32; i++) {
-        const a = (i * Math.PI) / 16,
-          length = i % 2 ? 53 : 80
+      for (let i = 0; i < 24; i++) {
+        const a = (i * Math.PI) / 12,
+          length = i % 2 ? 60 : 82
         ctx.lineTo(Math.cos(a) * length, Math.sin(a) * length)
       }
       ctx.fill()
@@ -57,15 +57,15 @@ function preview(chapter, level) {
     }
     const glass = ctx.createRadialGradient(x - r * 0.33, y - r * 0.4, 0, x, y, r)
     glass.addColorStop(0, 'white')
-    glass.addColorStop(0.34, color)
-    glass.addColorStop(0.78, '#050d1b')
+    glass.addColorStop(0.26, color)
+    glass.addColorStop(0.74, '#050d1b')
     glass.addColorStop(1, color)
     ctx.fillStyle = glass
     ctx.beginPath()
     ctx.arc(x, y, r, 0, 2 * Math.PI)
     ctx.fill()
   }
-  for (let i = 0; i < 16; i++) orb(98 + i * 53, 27, palette[(level + Math.floor(i / 2)) % colors])
+  for (let i = 0; i < 16; i++) orb(105 + i * 62, 32, palette[(level + Math.floor(i / 2)) % colors])
   orb(0, 49, '#18fff2', true)
   orb(rail.length, 49, icy ? '#248dff' : '#ff6a11', true)
   if (pieces) {
@@ -88,7 +88,10 @@ export function levelPicker(dialog, select) {
   let level, ready, biome
   const tabs = biomes.map((name, i) => {
     const b = document.createElement('button')
-    b.textContent = name
+    const symbol = i
+      ? '<path d="M12 1v22M2 6l20 12M2 18 22 6M8 3l4 4 4-4m0 18-4-4-4 4M2 11l5-2-1-5m12 16-1-5 5-2M2 13l5 2-1 5M18 4l-1 5 5 2"/>'
+      : '<circle cx="12" cy="12" r="5"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2"/>'
+    b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${symbol}</svg>${name}`
     b.onclick = () => show(i)
     dialog.querySelector('.biomes').append(b)
     return b
@@ -96,9 +99,7 @@ export function levelPicker(dialog, select) {
   function show(indexOfBiome) {
     biome = indexOfBiome
     tabs.forEach((b, i) => b.setAttribute('aria-pressed', String(i === biome)))
-    dialog.classList.toggle('glacier', biome === 1)
-    dialog.style.setProperty('--valley', 'url(' + (biome ? cathedral : valley) + ')')
-    dialog.style.setProperty('--stone', 'url(' + (biome ? floe : stone) + ')')
+    theme(dialog, biome === 1)
     grid.replaceChildren()
     for (const [index, chapter] of levels.entries()) {
       if (Number(chapter.glacier) !== biome) continue
@@ -107,8 +108,8 @@ export function levelPicker(dialog, select) {
       const number = String(index + 1).padStart(2, '0')
       if (grid.childElementCount < 9)
         button.setAttribute('aria-keyshortcuts', String(grid.childElementCount + 1))
-      button.innerHTML = `<span>${number}</span><b>${name}</b><small>${intro}</small>`
-      button.title = `${count} marbles · ${colors} colors`
+      button.innerHTML = `<div><span>${number}</span><b>${name}</b><small>${intro}</small></div>`
+      button.title = [chapter.appearance, `${count} marbles`, `${colors} colors`].filter(Boolean).join(' · ')
       button.setAttribute('aria-current', String(!ready && index === level))
       button.prepend(preview(chapter, index))
       button.onclick = () => {

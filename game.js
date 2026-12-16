@@ -5,6 +5,14 @@ import { adventurePath, boardPieces, newMission, obstacle, traceGaps, twinPositi
 
 export const breakTime = 0.065
 export const blastTravel = 0.09
+export const reverseTime = 3.92
+export const reloadTime = 0.13
+const smooth = (t) => {
+  const u = clamp(t, 0, 1)
+  return u * u * (3 - 2 * u)
+}
+const gravity = 82
+const shotSpeeds = { flame: 1320, lodestone: 1270, lightning: 1800, meteor: 1080 }
 // The parallel tracks are 192 board units apart, independent of viewport width.
 const blastRadius = 200
 
@@ -78,6 +86,11 @@ const routes = [
     1221, 184, 950, 251, 835, 138, 602, 153, 253, 176, 98, 237, 184, 389, 263, 529, 558, 291, 711, 383, 943,
     523, 1050, 205, 1227, 376, 1355, 500, 1175, 682, 895, 610, 575, 528, 486, 697, 215, 601,
   ],
+  [
+    182, 214, 396, 22, 550, 261, 720, 261, 890, 261, 1056, 38, 1222, 197, 1385, 353, 1197, 543, 1012, 422,
+    904, 351, 846, 475, 720, 475, 594, 475, 532, 368, 386, 368, 108, 368, 91, 649, 365, 649, 516, 649, 567,
+    612, 720, 612, 928, 612, 1044, 678, 1230, 596,
+  ],
 ]
 
 export function makePath(chapter, width) {
@@ -132,16 +145,18 @@ export class Round {
     this.mission = newMission(chapter, width)
     this.twins = []
     this.base = 774
-    this.directMatches = 0
+    this.matchesToDrop = chapter.debut && !['flame', 'ice'].includes(chapter.debut) ? 1 : 8
     this.relicCooldown = 0
-    this.holdFire = false
+    this.special = null
+    this.held = false
     const { name, colors, count, pairChance } = chapter
     this.name = name
     this.balls = []
     this.shots = []
     this.drops = []
     this.fractures = []
-    this.combo = this.cooldown = this.freeze = this.fire = this.wait = 0
+    this.magnets = []
+    this.combo = this.cooldown = this.freeze = this.reverse = this.wait = 0
     this.state = 'ready'
     const end = this.opening
     let prev = -1,
@@ -193,6 +208,8 @@ export class Round {
     this.x = width / 2
     this.chooseOpening()
     this.next = this.ammo(this.current)
+    this.gapLesson = chapter.intro === 'Gap shots' ? 2.5 : 0
+    if (this.gapLesson || chapter.openingChoice) this.arrangeOpening()
     this.fed = 0
     this.feedSpeed = 0
     this.rollTime = 3.45 + this.stage * 0.11
@@ -212,7 +229,7 @@ export class Round {
   rollout(dt) {
     const previous = this.roll
     const start = this.rollFront()
-    if (!this.freeze) this.roll = Math.min(1, previous + dt / this.rollTime)
+    if (!this.freeze && !this.reverse) this.roll = Math.min(1, previous + dt / this.rollTime)
     const travel = this.rollFront() - start
     // Solve impacts in the moving frame of the feed. Closing the running
     // clearance shifts only the tail behind each coupling.
@@ -321,6 +338,65 @@ export class Round {
   get danger() {
     return this.state === 'draining' || (this.balls.at(-1)?.d || 0) > this.rail.length - 6 * this.size
   }
+  get tension() {
+    const remaining = (this.rail.length - (this.balls.at(-1)?.d ?? 0)) / this.size
+    return smooth(1 - remaining / 12)
+  }
+  arrangeOpening() {
+    const a = this.balls
+    const s = this.size
+    const pairs = []
+    for (let i = 2; i < a.length - 3; i++) {
+      if (a[i].d < 0) continue
+      // Lead the pair by nearly one diameter to allow for both shots in flight.
+      const p = this.rail.at(a[i].d + 1.42 * s)
+      const x = this.projection.screenX(p.x, p.y, 0.66 * s)
+      const offset = Math.abs(x - this.width / 2)
+      if (offset > this.width * 0.36) continue
+      const hit = this.target(x)
+      if (!hit || (hit.i !== i && hit.i !== i + 1)) continue
+      const rear = this.target(x, p.y - 1.6 * s)
+      // Favor a horizontal crossing so neither edge clips the follow-up.
+      pairs.push({ i, x, rear, score: offset / s + 8 * Math.abs(Math.sin(p.angle)) })
+    }
+    pairs.sort((a, b) => a.score - b.score)
+    const gap = pairs.find(({ i, rear }) => rear && rear.i >= 2 && rear.i < i - 5)
+    if (!gap) return
+    const { i, x, rear } = gap
+    this.x = x
+    const colors = Array.from({ length: this.chapter.colors }, (_, k) => k)
+    const other = (...except) => this.pick(colors.filter((c) => !except.includes(c)))
+    const clear = new Set()
+    // Different neighbors keep the gap open instead of pulling it shut.
+    for (const [j, color] of [[i, this.current], [rear.i - 1, this.next]]) {
+      a[j].color = a[j + 1].color = color
+      a[j - 1].color = other(color, a[j - 2].color)
+      a[j + 2].color = other(color, a[j - 1].color, a[j + 3].color)
+      clear.add(j).add(j + 1)
+    }
+    if (this.chapter.openingChoice) {
+      const cascade = pairs.find(
+        (p) => Math.abs(p.x - x) > 3 * s && Math.abs(p.i - i) >= 6 && Math.abs(p.i - rear.i) >= 7,
+      )
+      if (cascade) {
+        const j = cascade.i
+        const join = other(this.current, a[j - 3]?.color, a[j + 3].color)
+        a[j].color = a[j + 1].color = this.current
+        a[j - 2].color = a[j - 1].color = a[j + 2].color = join
+        for (let k = j - 2; k <= j + 2; k++) clear.add(k)
+      }
+    }
+    const { featuredColor } = this.chapter
+    if (featuredColor >= 0 && !a.slice(-24).some((b) => b.color === featuredColor))
+      a.at(-1).color = featuredColor
+    // Move chains out of the two combinations without changing the level's quota.
+    for (const k of clear) {
+      if (!a[k].bound) continue
+      const free = a.find((b, j) => !b.bound && !clear.has(j) && !a[j + 1]?.bound && !a[j - 1]?.bound)
+      free.bound = true
+      a[k].bound = false
+    }
+  }
   chooseOpening() {
     // Start over a playable pair, even on narrow screens.
     for (let n = 0; n < this.width / this.size; n++) {
@@ -359,7 +435,7 @@ export class Round {
     return this.pick(pairs.length && this.random() < 0.52 ? pairs : choices).color
   }
   lines() {
-    return this.rail.fork ? paths(this.balls, this.rail.fork, this.size).lines : [this.balls]
+    return this.rail.fork ? paths(this.balls, this.rail.fork, this.size, this.reverse).lines : [this.balls]
   }
   lineFor(b) {
     return this.rail.fork ? this.lines().find((line) => line.includes(b)) : this.balls
@@ -386,7 +462,7 @@ export class Round {
       this.touching(i, line)
     )
   }
-  target(x, from = this.base, to = 0, previous, slope = this.projection.slope(x)) {
+  target(x, from = this.base, to = 0, previous, slope = this.projection.slope(x), reach = 0.98) {
     // Sweep both centers over this step. At rollout speed a moving seam
     // can cross the shot column before the end of a single frame.
     const start = this.projection.worldX(x, from, this.size * 0.66)
@@ -403,7 +479,7 @@ export class Round {
       const vz = (p.height ?? 0) - (end.height ?? 0)
       const a = vx * vx + vy * vy + vz * vz
       const dot = dx * vx + dy * vy + dz * vz
-      const c = dx * dx + dy * dy + dz * dz - (this.size * 0.98) ** 2
+      const c = dx * dx + dy * dy + dz * dz - (this.size * reach) ** 2
       const discriminant = dot * dot - a * c
       if (discriminant < 0 || (c > 0 && dot >= 0)) return
       const t = c <= 0 ? 0 : c / (Math.sqrt(discriminant) - dot)
@@ -419,15 +495,16 @@ export class Round {
     this.x = clamp(x, this.width * 0.076, this.width * 0.924)
   }
   get loaded() {
-    return this.fire && !this.holdFire ? 'fire' : this.current
+    return this.special && !this.held ? this.special : this.current
   }
   get reserve() {
-    if (this.holdFire) return 'fire'
-    return this.fire ? this.current : this.next
+    if (this.held) return this.special
+    return this.special ? this.current : this.next
   }
   swap() {
     if (this.drain) return
-    if (this.fire) this.holdFire = !this.holdFire
+    this.buffered = false
+    if (this.special) this.held = !this.held
     else {
       ;[this.current, this.next, this.currentId, this.nextId] = [
         this.next,
@@ -440,25 +517,31 @@ export class Round {
   }
   shoot() {
     if (this.state === 'ready') return this.begin()
-    if ((this.state !== 'playing' && this.state !== 'arriving') || this.cooldown > 0 || this.wait > 0)
+    if ((this.state !== 'playing' && this.state !== 'arriving') || this.wait > 0) return
+    if (this.cooldown > 0) {
+      if (this.cooldown <= 0.07) this.buffered = true
       return
-    this.cooldown = 0.13
+    }
+    this.buffered = false
+    this.gapLesson = 0
+    this.cooldown = reloadTime
+    const special = this.special && !this.held
     const shot = {
-      serial: this.currentId,
+      serial: special ? this.serial++ : this.currentId,
       color: this.loaded,
       x: this.x,
       y: this.base,
-      fire: this.loaded === 'fire',
-      speed: this.loaded === 'fire' ? 1320 : 1450,
+      fire: this.loaded === 'flame',
+      speed: shotSpeeds[this.loaded] ?? 1450,
     }
-    if (shot.fire) this.fire--
+    if (special) this.special = null
     else {
       this.currentId = this.nextId
       this.nextId = this.serial++
       this.current = this.next
       this.next = this.ammo(this.current)
     }
-    this.holdFire = false
+    this.held = false
     this.shots.push(shot)
     this.emit('shoot', shot)
   }
@@ -555,7 +638,7 @@ export class Round {
       if (left && dest) pair.slide = (pair.slide || 0) + left.x - dest.x
     }
     this.twins = twinPositions(m, this.size)
-    this.emit('pair', { ...hits[0], color: hits[0].pair.color, count: pairs.size })
+    this.emit('pair', { ...hits[0], color: hits[0].pair.color, count: pairs.size, blast: !!center })
     if (!m.twins.length && this.chapter.layout === 'pairs') {
       for (const b of this.balls)
         if (b.d >= 0)
@@ -572,7 +655,7 @@ export class Round {
   strikePiece(shot, { kind, p, index }) {
     if (shot.fire) return this.detonate(shot, p)
     if (kind === 'forge') this.breakForge(index)
-    else if (index.color === shot.color) this.breakPairs([p])
+    else if (index.color === shot.color || typeof shot.color === 'string') this.breakPairs([p])
     else {
       this.combo = 0
       this.emit('deflect', p)
@@ -589,20 +672,207 @@ export class Round {
     const a = { x: this.projection.worldX(shot.x, from, z), y: from }
     const y = from - dt * shot.speed
     const end = { x: a.x + slope * (y - from), y }
-    const hit = this.target(shot.x, from, y, previous, slope)
-    const piece = obstacle(this.mission, this.twins, this.size, a, end)
-    const first = piece && (!hit || piece.t < hit.t) ? piece : hit
-    if (this.chapter.gaps)
-      for (const line of this.lines()) traceGaps(this.rail, line, this.size, shot, a, first || end)
-    if (first) {
-      if (first.kind) return this.strikePiece(shot, first)
-      this.impact({ ...shot, x: hit.x, y: hit.y }, hit)
-      return false
+    const meteor = shot.color === 'meteor'
+    const radius = meteor ? 0.74 : 0.48
+    // A meteor keeps flying. Re-sweep after each removal so its wider
+    // body can clip two neighbors within one physics step.
+    for (;;) {
+      const hit = this.target(shot.x, from, y, previous, slope, radius + 0.5)
+      const piece = obstacle(this.mission, this.twins, this.size, a, end, radius)
+      const first = piece && (!hit || piece.t < hit.t) ? piece : hit
+      if (this.chapter.gaps && !shot.struck)
+        for (const line of this.lines()) traceGaps(this.rail, line, this.size, shot, a, first || end)
+      if (!first) break
+      if (!meteor) {
+        if (first.kind) return this.strikePiece(shot, first)
+        this.impact({ ...shot, x: hit.x, y: hit.y }, hit)
+        return false
+      }
+      this.plow(shot, first)
     }
     shot.y = y
     if (y >= 0 && shot.x >= 0 && shot.x <= this.width) return true
-    this.combo = 0
+    if (!shot.struck) this.combo = 0
     return false
+  }
+  plow(shot, { kind, index, i, x, p }) {
+    if (kind === 'forge') this.breakForge(index)
+    else if (kind === 'pair') this.breakPairs([p])
+    else {
+      const b = this.balls[i]
+      const line = this.lineFor(b)
+      const j = line.indexOf(b)
+      for (const side of [-1, 1]) {
+        for (let n = 1; n <= 3; n++) {
+          const neighbor = line[j + side * n]
+          if (!neighbor || Math.abs(neighbor.d - b.d) > this.size * (n + 0.25)) break
+          this.lift(neighbor, 12 / Math.sqrt(n), n * 0.016)
+        }
+      }
+      this.smash(b, { dx: p.x - x, dy: -this.size, strength: 1.3 })
+      this.emit('meteor', p)
+    }
+    if (!shot.struck) this.powerMatch(shot, p)
+    shot.speed = Math.max(670, shot.speed * 0.93)
+  }
+  powerMatch(shot, p) {
+    shot.struck = true
+    this.combo++
+    this.emit('match', { ...p, depth: 1, combo: this.combo, color: shot.color, strength: 1 })
+    this.trick(shot, p)
+  }
+  smash(b, force) {
+    const p = this.position(b)
+    const line = this.lineFor(b)
+    const index = line.indexOf(b)
+    line.splice(index, 1)
+    if (line !== this.balls) this.balls.splice(this.balls.indexOf(b), 1)
+    if (line[index]) line[index].depth = 2
+    const recoil = force.strength * 5 * this.size
+    this.impulse(index - 1, -recoil, line)
+    this.impulse(index, recoil, line)
+    this.fracture({ ...p, ...force, ball: b, color: b.color })
+    return p
+  }
+  zap(b, from, jumps = 0) {
+    const p = this.smash(b, { strength: 0.9 })
+    this.emit('lightning', { ...p, from, jumps })
+    this.bolt = jumps < 6 ? { from: p, color: b.color, jumps: jumps + 1, delay: 0.075 } : null
+  }
+  advanceBolt(dt) {
+    const bolt = this.bolt
+    if (!bolt || (bolt.delay -= dt) > 0) return
+    this.bolt = null
+    // Reacquire a live target for each hop. A joining train or a shot can
+    // change the nearest conductor while the last one is still breaking.
+    let nearest,
+      distance = Infinity
+    for (const b of this.balls) {
+      if (b.d < 0 || b.color !== bolt.color) continue
+      const p = this.position(b)
+      const d = Math.hypot(bolt.from.x - p.x, bolt.from.y - p.y, bolt.from.height - p.height)
+      if (d < distance) {
+        distance = d
+        nearest = b
+      }
+    }
+    if (nearest) this.zap(nearest, bolt.from, bolt.jumps)
+  }
+  magnetize(shot, hit, line, index) {
+    const { lo, hi } = this.runBounds(index, line)
+    const candidates = []
+    const fork = this.rail.fork
+    const section = (b) => (!fork || b.d < fork.start ? -1 : b.d >= fork.end ? 2 : b.lane)
+    for (let step = 1; step <= 8 && candidates.length < 2; step++) {
+      for (const side of [-1, 1]) {
+        const j = index + side * step
+        if (j < lo || j > hi || line[j].color !== hit.color || line[j].d < 0) continue
+        if (section(line[j]) === section(hit)) candidates.push(j)
+        if (candidates.length === 2) break
+      }
+    }
+    if (!candidates.length) return false
+    const start = Math.min(index, ...candidates)
+    const span = line.slice(start, Math.max(index, ...candidates) + 1)
+    if (span.some((b) => b.contact || b.pull)) return false
+    const attracted = candidates.map((j) => line[j])
+    const group = { age: 0, duration: 0.4, hit, shot, span, attracted }
+    // The train transports the slots. Motion relative to each slot is in
+    // diameters, so the same impulses work on every track and screen size.
+    const slots = span.map(({ d, v, lane, clearance }) => ({ d, v, lane, clearance }))
+    const order = span.filter((b) => !attracted.includes(b))
+    const anchor = order.indexOf(hit)
+    const selected = span.filter((b) => b === hit || attracted.includes(b))
+    order.splice(anchor, 1, ...selected)
+    const { angle, x, y } = this.position(hit)
+    group.dx = (shot.x - x) / this.size
+    group.dy = (shot.y - y) / this.size
+    const bias = clamp(group.dx * Math.cos(angle) + group.dy * Math.sin(angle), -0.5, 0.5)
+    order.forEach((b, i) => {
+      const offset = (b.d - slots[i].d) / this.size
+      b.pull = { offset, v: 0, side: Math.sign(offset), delay: 0 }
+      Object.assign(b, slots[i])
+    })
+    for (const [i, b] of attracted.entries()) {
+      const p = b.pull
+      const distance = Math.abs(p.offset)
+      if (distance < 0.1) continue
+      const kick = 14.6 + 0.65 * distance + p.side * bias
+      const flight = (2 * kick) / gravity
+      p.delay = 0.047 + 0.011 * Math.min(3, distance) + i * 0.063 - 0.04 * p.side * bias
+      p.neighbor = order[order.indexOf(b) - p.side]
+      p.spin = (b.v ?? this.speed) / this.size - p.side * (1.8 + 0.22 * distance)
+      p.acceleration = (2 * distance) / (0.88 * flight) ** 2
+      this.lift(b, kick, p.delay)
+      p.jump = true
+      group.duration = Math.max(group.duration, p.delay + flight + 0.079)
+      // The displaced marbles can only roll out once the opening reaches them.
+      const end = span.indexOf(b)
+      for (let j = end - p.side; span[j] !== hit; j -= p.side) {
+        const other = span[j].pull
+        if (other.side !== -p.side) continue
+        other.delay = Math.max(other.delay, p.delay + 0.047 + 0.005 * Math.abs(j - end))
+        other.acceleration = 84 + 18 * Math.abs(other.offset)
+      }
+    }
+    line.splice(start, span.length, ...order)
+    if (line !== this.balls) this.balls.sort((a, b) => a.d - b.d)
+    this.magnets.push(group)
+    this.emit('lodestone', { ...this.position(hit), duration: group.duration })
+    // With just one neighbor, let the incoming stone seat as the third.
+    return attracted.length === 2
+  }
+  magnetContact(b) {
+    const p = b.pull
+    p.struck = true
+    const strength = clamp(Math.hypot(p.v, b.flight?.velocity ?? 0) / 22, 0.26, 1.12)
+    this.emit(p.jump ? 'seat' : 'couple', { ...this.position(b), strength, mass: 2 })
+    if (!p.jump) return
+    const line = this.lineFor(b)
+    const index = line.indexOf(b)
+    this.impulse(index, p.v * this.size * 0.52, line)
+    for (let k = 1; k <= 4; k++) {
+      const next = line[index - k * p.side]
+      if (!next || Math.abs(next.d - b.d) > (k + 0.15) * this.size) break
+      if (!next.pull?.jump && !next.contact) this.lift(next, (7.7 * strength) / Math.sqrt(k), 0.014 * k)
+    }
+  }
+  advanceMagnet(dt) {
+    for (const group of this.magnets) {
+      group.age += dt
+      for (const b of group.span) {
+        const p = b.pull
+        if (!p.acceleration || group.age <= p.delay) continue
+        const step = Math.min(dt, group.age - p.delay)
+        p.offset += (p.v - 0.5 * p.side * p.acceleration * step) * step
+        p.v -= p.side * p.acceleration * step
+        // A falling sphere meets the curved shoulder of its neighbor before
+        // it hits the rail. Project onto that contact as it drops into place.
+        const h = p.jump ? Math.max(0, (b.flight?.height ?? 0) - (p.neighbor.flight?.height ?? 0)) : 0
+        if (h >= 1) continue
+        const limit = Math.sqrt(1 - h * h) - 1
+        if (p.jump && p.struck && p.side * p.offset >= -limit) {
+          p.offset = -p.side * limit
+          p.v = 0
+          if (!h) p.acceleration = 0
+          continue
+        }
+        if (p.side * p.offset > limit) continue
+        const speed = -p.side * p.v
+        p.offset = p.side * limit
+        if (!p.struck && !this.drain && this.balls.includes(b)) this.magnetContact(b)
+        p.v *= p.jump ? -0.16 : -0.09
+        if (speed < 2 && !h) p.v = p.acceleration = 0
+      }
+      if (group.age < group.duration) continue
+      for (const b of group.span) delete b.pull
+      if (this.drain) continue
+      const i = this.balls.indexOf(group.hit)
+      if (i < 0) continue
+      const p = this.position(group.hit)
+      if (this.match(i, 1, 1.18)) this.trick(group.shot, p)
+    }
+    if (this.magnets.length) this.magnets = this.magnets.filter((m) => m.age < m.duration)
   }
   detonate(shot, center) {
     const { x, y } = center
@@ -682,13 +952,14 @@ export class Round {
     if (!blast)
       this.emit('match', { ...p, depth, combo: this.combo, blast, strength, color: group[0].color })
     const direct = !blast && depth === 1
-    if (direct) this.directMatches++
+    if (direct) this.matchesToDrop--
     const middle = Math.floor(cut.length / 2)
     const host =
       direct &&
       this.chapter.drops.length &&
-      this.directMatches >= 8 &&
+      this.matchesToDrop <= 0 &&
       this.relicCooldown === 0 &&
+      !this.special &&
       this.balls.length &&
       !this.drops.length &&
       (cut[middle]?.d >= 0 ? cut[middle] : cut.find((b) => b.d >= 0))
@@ -696,8 +967,12 @@ export class Round {
       const delay = Math.abs(i - middle) * 0.023
       const origin = this.position(b)
       if (b === host) {
-        this.directMatches = 0
+        this.matchesToDrop = 8
         this.relicCooldown = 8
+        const pool = !this.lastDrop && this.chapter.debut ? [this.chapter.debut] : this.chapter.drops
+        const repeat = this.lastDrop === 'reverse' && pool.length > 1
+        const type = this.pick(repeat ? pool.filter((t) => t !== 'reverse') : pool)
+        this.lastDrop = type
         const z = 0.66 + origin.height / this.size
         const x = this.projection.screenX(origin.x, origin.y, z * this.size)
         const duration = Math.sqrt(Math.max(0.25, (this.base - origin.y) / 200))
@@ -706,7 +981,7 @@ export class Round {
           x,
           y: origin.y,
           z,
-          type: this.pick(this.chapter.drops),
+          type,
           age: -delay - breakTime,
           v: 0,
           vz: (0.946 - z + 4 * arc) / duration,
@@ -738,7 +1013,7 @@ export class Round {
       r = l
     while (this.same(l - 1, l, line)) l--
     while (this.same(r, r + 1, line)) r++
-    if (r - l < 2 || line.slice(l, r + 1).some((b) => b.contact)) return false
+    if (r - l < 2 || line.slice(l, r + 1).some((b) => b.contact || b.pull)) return false
     this.combo++
     this.clear(l, r, depth, { strength, line })
     return true
@@ -767,6 +1042,7 @@ export class Round {
   // Heights and velocities use marble diameters, so phone and desktop
   // share the same gravity. A hard landing loses most of its energy.
   lift(ball, velocity, delay = 0) {
+    if (ball.pull?.jump && !ball.pull.struck) return
     ball.flight = { delay, height: ball.flight?.height ?? 0, velocity }
   }
   fall(ball, dt) {
@@ -777,13 +1053,12 @@ export class Round {
       if (f.delay > 0) return
       dt = -f.delay
     }
-    const gravity = 82
     f.height += f.velocity * dt - 0.5 * gravity * dt * dt
     f.velocity -= gravity * dt
     if (f.height > 0) return
     const speed = -f.velocity
     if (speed > 4 && ball.d >= 0 && !ball.contact)
-      this.emit('land', { ...this.rail.at(ball.d, ball.lane), strength: speed / 11 })
+      this.emit('land', { ...this.position(ball), strength: speed / 11 })
     if (speed > 6) {
       f.height = 0
       f.velocity = speed * 0.17
@@ -794,6 +1069,13 @@ export class Round {
     const hit = this.balls[i]
     const a = this.lineFor(hit)
     i = a.indexOf(hit)
+    if (shot.color === 'lightning') {
+      this.zap(hit, { x: shot.x, y: shot.y, height: 0 })
+      return this.powerMatch(shot, p)
+    }
+    const magnetic = shot.color === 'lodestone'
+    const silver = shot.color === 'quicksilver'
+    if (silver) this.emit('quicksilver', { ...p, color: hit.color })
     const { lo, hi } = this.runBounds(i, a)
     const tx = Math.cos(p.angle),
       ty = Math.sin(p.angle)
@@ -822,7 +1104,7 @@ export class Round {
     const direct = 1 - split * split * (3 - 2 * split)
     const lateral = ((slope * ty - tx) * incoming) / 1450
     for (let j = Math.max(lo, i - 5); j <= Math.min(hi, i + 5); j++) {
-      if (a[j].contact) continue
+      if (a[j].contact || a[j].pull?.jump) continue
       const distance = Math.abs(j - i) - (paired && (j - i) * (other - i) > 0 ? split : 0)
       const impulse = Math.sqrt(strength) * Math.exp(-distance * 0.29)
       const delay = (distance * 0.022) / Math.sqrt(strength)
@@ -842,6 +1124,10 @@ export class Round {
       mass,
       angle: Math.atan2(shot.y - p.y, shot.x - p.x),
     })
+    if (magnetic && this.magnetize(shot, hit, a, i)) {
+      this.impulse(i, incoming * tangent * 0.6, a)
+      return
+    }
     // The projectile starts outside the trough, halfway between two centers.
     // Its effective width on the rail grows as it drops into the groove.
     const radius = (a[i].contact?.width ?? 1) * 0.5
@@ -851,6 +1137,8 @@ export class Round {
     const kick = (11.9 + 0.46 * load) * Math.sqrt(strength) * direct
     const slideTime = (0.14 + 0.026 * load) / Math.sqrt(strength)
     const contact = {
+      silver,
+      magnetic,
       entryX: shot.x,
       route: shot.passes ? shot : null,
       entryY: shot.y,
@@ -862,12 +1150,12 @@ export class Round {
       mass,
       direct,
       spread: 5 + (1 - direct) * 8 * strength,
-      duration: Math.max((2 * kick) / 82, slideTime + 0.06 * direct),
+      duration: Math.max((2 * kick) / gravity, slideTime + 0.06 * direct),
     }
     const ball = {
       serial: shot.serial,
       lane: a[i].lane,
-      color: shot.color,
+      color: silver || magnetic ? hit.color : shot.color,
       d,
       depth: 0,
       v: incoming * tangent,
@@ -889,8 +1177,11 @@ export class Round {
     return b.d - a.d <= this.spacing(a, b) + 0.1
   }
   position(b) {
-    const p = this.rail.at(b.d, b.lane),
-      c = b.contact
+    const c = b.contact
+    const height = b.flight?.height ?? 0
+    const d = b.d + this.size * (b.pull?.offset ?? 0)
+    const p = this.rail.at(d, b.lane)
+    if (b.pull) p.travel = d
     if (c) {
       const u = c.age / c.duration
       const h = (1 - u) ** 2 * (1 + (1.1 + 1.6 * c.direct) * u)
@@ -905,7 +1196,7 @@ export class Round {
       p.x -= Math.sin(p.angle) * offset
       p.y += Math.cos(p.angle) * offset
     }
-    p.height = (b.flight?.height ?? 0) * this.size
+    p.height = height * this.size
     if (this.basin && b.d > this.rail.length - this.basin.x) {
       const wet = clamp(1 + (b.d - this.rail.length) / this.basin.x, 0, 1)
       p.height -= this.size * (0.25 * wet * (2 - wet) + 0.34 * wet ** 4)
@@ -917,7 +1208,7 @@ export class Round {
       s = this.size
     if (!a.length) return
     const left = this.rail.length - a.at(-1).d
-    const drive =
+    let drive =
       this.state === 'arriving'
         ? 0
         : this.surge > 0
@@ -925,13 +1216,18 @@ export class Round {
           : a.at(-1).d < 4 * s
             ? 4.6 * s
             : this.speed * clamp(left / (6 * s), 0.4, 1)
+    // Pull every loose run toward the source, easing off before the drive takes over.
+    if (this.reverse) {
+      const age = reverseTime - this.reverse
+      drive = -3 * s * smooth((age - 0.32) / 0.8) * smooth(this.reverse)
+    }
     const joins = [],
       seated = []
     const fork = this.rail.fork
     if (fork) {
-      const split = paths(a, fork, s)
+      const split = paths(a, fork, s, this.reverse)
       const spacing = this.spacing.bind(this)
-      feed(split, s, travel, !this.freeze ? drive * dt : 0, spacing)
+      if (!this.reverse) feed(split, s, travel, !this.freeze ? drive * dt : 0, spacing)
       for (const line of split.lines) this.moveLine(line, dt, drive, feedSpeed, joins, seated)
       resolve(split, fork, s, feedSpeed, spacing, (front, rear, strength) => {
         const sign = rear.lane ? 1 : -1
@@ -960,6 +1256,7 @@ export class Round {
       delete b.contact
       const p = this.position(b)
       this.emit('seat', { ...p, strength, mass })
+      if (this.magnets.some((m) => m.shot.serial === b.serial)) continue
       if (!this.match(i, 1, strength)) this.combo = 0
       else this.trick(route, p)
     }
@@ -1009,8 +1306,8 @@ export class Round {
       if (pull) v = Math.max(-20 * s, v - 112 * s * dt)
       else if (this.freeze > 0) v = 0
       else {
-        const target = first ? -0.44 * s : drive
-        v = target + (v - target) * Math.exp(-3.2 * dt)
+        const target = first && !this.reverse ? -0.44 * s : drive
+        v = target + (v - target) * Math.exp(-(this.reverse ? 7 : 3.2) * dt)
       }
       const run = { first, mass, span, v, d: origin + dt * v }
       runs.push(run)
@@ -1047,6 +1344,8 @@ export class Round {
       for (let j = 0; j < run.mass; j++) {
         const b = a[run.first + j]
         if (j) run.d += this.spacing(a[run.first + j - 1], b)
+        if (this.reverse && b.d >= 0 && run.d < 0 && run.v < 0)
+          this.emit('return', { ...this.rail.at(0), speed: -run.v / s })
         b.d = run.d
         b.v = run.v + feedSpeed
       }
@@ -1056,13 +1355,14 @@ export class Round {
     const distance = Math.max(this.balls.length, (this.rail.length - this.balls[0].d) / this.size)
     this.drain = { progress: this.progress, speed: 1.5, acceleration: 7 + distance * 0.085, settle: 0.32 }
     this.state = 'draining'
-    this.freeze = 0
+    this.freeze = this.reverse = 0
     this.emit('breach', this.rail.at(this.rail.length))
   }
   drainStep(dt) {
     const { drain, balls, rail, size } = this
     this.advanceFractures(dt)
     this.advanceDrops(dt)
+    this.advanceMagnet(dt)
     this.shots = this.shots.filter((shot) => (shot.y -= dt * shot.speed) >= 0)
     if (!balls.length) {
       drain.settle -= dt
@@ -1100,7 +1400,7 @@ export class Round {
       this.emit('swallow', { ...rail.at(rail.length), speed: drain.speed, last: !balls.length })
     }
   }
-  tick(dt) {
+  tick(dt, inputTime = dt) {
     if (dt <= 0) return
     if (this.state === 'draining') return this.drainStep(dt)
     if (this.state !== 'playing' && this.state !== 'arriving') return
@@ -1110,7 +1410,8 @@ export class Round {
       if (this.wait <= 0) this.state = 'won'
       return
     }
-    this.cooldown = Math.max(0, this.cooldown - dt)
+    this.cooldown = Math.max(0, this.cooldown - inputTime)
+    if (this.buffered && !this.cooldown) this.shoot()
     this.relicCooldown = Math.max(0, this.relicCooldown - dt)
     this.freeze = Math.max(0, this.freeze - dt)
     this.missionStep(dt)
@@ -1118,7 +1419,13 @@ export class Round {
       ? new Map(this.balls.filter((b) => b.d >= 0).map((b) => [b, this.position(b)]))
       : null
     if (this.state === 'arriving') this.rollout(dt)
+    else if (this.gapLesson > 0) this.gapLesson = Math.max(0, this.gapLesson - dt)
     else this.advance(dt)
+    if (this.reverse && !this.freeze) {
+      this.reverse = this.balls.at(-1)?.d >= 0 ? Math.max(0, this.reverse - dt) : 0
+    }
+    this.advanceMagnet(dt)
+    this.advanceBolt(dt)
     this.shots = this.shots.filter((shot) => this.fly(shot, dt, previous))
     this.advanceFractures(dt)
     this.advanceDrops(dt)
@@ -1137,6 +1444,15 @@ export class Round {
           this[key] = this.ammo()
     }
   }
+  collect(type, drop = { x: this.x, y: this.base }) {
+    if (type === 'ice') this.freeze = 5
+    else if (type === 'reverse') this.reverse = reverseTime
+    else {
+      this.special = type
+      this.held = false
+    }
+    this.emit('bonus', { ...drop, type, x: this.projection.worldX(drop.x, drop.y, this.size * 0.946) })
+  }
   advanceDrops(dt) {
     this.drops = this.drops.filter((drop) => {
       drop.age = (drop.age ?? 0) + dt
@@ -1153,12 +1469,7 @@ export class Round {
         drop.vz <= 0 &&
         Math.abs(drop.x - this.x) < this.size * 1.8
       ) {
-        if (drop.type === 'ice') this.freeze = 5
-        if (drop.type === 'flame') {
-          this.fire = 1
-          this.holdFire = false
-        }
-        this.emit('bonus', { ...drop, x: this.projection.worldX(drop.x, drop.y, this.size * 0.946) })
+        this.collect(drop.type, drop)
         return false
       }
       if (drop.z < 0.42 && drop.vz < 0) {

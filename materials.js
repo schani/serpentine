@@ -242,7 +242,8 @@ export function track(rail, size, stone, ice, mouth = 0) {
     pixels.fill(0)
     const scale = steps / rail.length
     for (const b of balls) {
-      const d = b.d * scale,
+      if (b.pull?.jump && b.flight?.height > 0.5) continue
+      const d = (b.d + (b.pull?.offset ?? 0) * size) * scale,
         r = size * scale * 0.63,
         c = colors[b.color]
       for (let i = Math.max(0, Math.ceil(d - r)); i <= d + r && i <= steps; i++) {

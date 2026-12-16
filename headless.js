@@ -24,8 +24,8 @@ function aim(g) {
     if (fixture?.kind === 'forge') weight = 265
     else {
       const pair = !objective && (g.same(i - 1, i) || g.same(i, i + 1))
-      if (g.loaded === 'fire' || g.loaded === color || g.reserve === color) {
-        swap = g.loaded !== 'fire' && g.loaded !== color
+      if (typeof g.loaded === 'string' || g.loaded === color || g.reserve === color) {
+        swap = typeof g.loaded !== 'string' && g.loaded !== color
         weight = objective ? 230 : (pair ? 126 : 25) + i * 0.18
       } else continue
     }

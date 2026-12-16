@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="224" height="224" viewBox="0 0 224 224">
+  <defs>
+    <linearGradient id="bronze" x2=".7" y2="1">
+      <stop stop-color="#fff6b9"/><stop offset=".19" stop-color="#e8ac51"/>
+      <stop offset=".38" stop-color="#754019"/><stop offset=".56" stop-color="#ffdf84"/>
+      <stop offset=".72" stop-color="#a36426"/><stop offset="1" stop-color="#f5c168"/>
+    </linearGradient>
+    <linearGradient id="jade" x2=".4" y2="1">
+      <stop stop-color="#59ffe0"/><stop offset=".45" stop-color="#128a79"/>
+      <stop offset=".51" stop-color="#004740"/><stop offset="1" stop-color="#12af89"/>
+    </linearGradient>
+    <g id="side">
+      <path fill="#211208" d="M80 1h64v17H80z"/>
+      <path fill="url(#bronze)" d="M80 2h64v5H80zm0 11h64v3H80z"/>
+      <path stroke="#ffe8a6" d="M80 2.5h64m-64 11h64"/>
+      <path stroke="#15897a" stroke-width="3" d="M80 10h64"/>
+      <path stroke="#14312c" stroke-width="2" d="m90 8-5 4m21-4-5 4m21-4-5 4m21-4-5 4"/>
+    </g>
+    <g id="corner">
+      <path fill="#241506" stroke="#d9a855" stroke-width="2" d="M80 2H40V1H16v6H7v9H1v24h1v40h14V62h6V50h20v-8h8V22h12v-6h18"/>
+      <path fill="url(#bronze)" d="M80 2H44l8 6h28v5H58l-5 6h-7v27H19v7l-6 5v22H7V52l-5-8v36h14V62h6V50h20v-8h8V22h12v-6h18z"/>
+      <path fill="#093835" stroke="url(#bronze)" stroke-width="5" d="M15 10h26v31H10V15z"/>
+      <path fill="none" stroke="url(#bronze)" stroke-width="4" d="M12 33h21V18H18v8h8"/>
+      <path fill="url(#jade)" stroke="#ffe193" stroke-width="2" d="m12 1 11 11-11 11L1 12z"/>
+      <path fill="#fffbd0" d="m12 3 7 8-7-3-8 4z"/>
+      <path fill="url(#jade)" stroke="#ffc965" stroke-width="1.8" d="m47 37 10 10-10 10-10-10z"/>
+      <path fill="#fdf4c6" d="m47 39 3 6-6 2z"/>
+      <path fill="#128776" d="M51 10h29v2H54zM10 51v29h2V54z"/>
+    </g>
+    <g id="edge"><use href="#corner"/><use href="#side"/></g>
+  </defs>
+  <use href="#edge"/><use href="#edge" transform="rotate(90 112 112)"/>
+  <use href="#edge" transform="rotate(180 112 112)"/><use href="#edge" transform="rotate(270 112 112)"/>
+</svg>

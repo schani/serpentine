@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { Round } from './game.js'
+import { Round, reverseTime } from './game.js'
 import { levels } from './campaign.js'
 import { obstacle } from './mechanics.js'
 import { play, seeded, watchMotion } from './headless.js'
@@ -24,6 +24,49 @@ function setup(level = chapter('Broken Steps'), width = 1440) {
 }
 const marble = (d, color, serial, extra = {}) => ({ d, color, serial, depth: 0, lane: 0, ...extra })
 const column = (g, p) => g.projection.screenX(p.x, p.y, g.size * 0.66)
+
+test('the first pair opens a shot for the reserve on the same line', () => {
+  for (const level of ['Broken Steps', 'Moonwell', 'Still Waters']) {
+    for (const width of [540, 565, 768, 850, 960, 1440, 2050]) {
+      let cleared = false
+      const g = new Round(chapter(level), width, (type) => {
+        if (type === 'match') cleared = true
+      }, seeded(width))
+      g.begin()
+      while (g.state === 'arriving') g.tick(1 / 120)
+      if (level === 'Broken Steps') run(g, 1.5)
+      g.shoot()
+      for (let i = 0; i < 120 && !cleared; i++) g.tick(1 / 120)
+      assert.ok(cleared)
+      run(g, 0.2)
+      g.shoot()
+      run(g, 1)
+      assert.equal(g.mission.gaps, 1, level + ' at ' + width)
+    }
+  }
+})
+
+test('Moonwell and Still Waters offer a one-shot cascade instead', () => {
+  for (const level of ['Moonwell', 'Still Waters']) {
+    let depth = 0
+    const g = new Round(chapter(level), 1440, (type, p) => {
+      if (type === 'match') depth = p.depth
+    }, seeded(2))
+    g.begin()
+    while (g.state === 'arriving') g.tick(1 / 120)
+    const line = g.balls
+    const i = line.findIndex((b, j) => b.color === g.loaded && g.same(j, j + 1) &&
+      g.same(j - 2, j - 1) && line[j - 1].color === line[j + 2]?.color)
+    assert.ok(i >= 0)
+    const x = column(g, g.rail.at(line[i].d + 0.9 * g.size))
+    assert.ok(Math.abs(x - g.x) > 2 * g.size)
+    g.move(x)
+    g.shoot()
+    run(g, 1.6)
+    assert.ok(depth >= 2, level)
+    assert.equal(g.mission.gaps, 0)
+  }
+})
 
 test('a shot must cross a gap and actually clear before it earns recoil', () => {
   for (const [x, color, success] of [
@@ -184,7 +227,7 @@ test('a fireball crosses the fork once, with radial fractures and recoil on both
     [0, 1].map((lane) => marble(mid + (i - 4) * g.size, i % 3, i * 2 + lane, { lane, bound: !lane })),
   ).flat()
   const p = g.position(g.balls[9])
-  g.fire = 1
+  g.special = 'flame'
   g.move(column(g, p))
   g.shoot()
   run(g, 0.18)
@@ -434,6 +477,47 @@ test('complete each adventure on narrow and wide boards using only player contro
       assert.ok(r.shots <= 240)
       assert.equal(r.jitter, undefined)
     }
+})
+
+test('the first direct match on Moonwell releases a catchable Reverse orb', () => {
+  for (const width of [540, 1440]) {
+    const g = new Round(chapter('Moonwell'), width, () => {}, seeded(4196))
+    g.begin()
+    run(g, g.rollTime + 0.01)
+    g.shoot()
+    run(g, 1)
+    assert.equal(g.drops[0].type, 'reverse')
+    g.move(g.drops[0].x)
+    run(g, 1.5)
+    assert.ok(g.reverse > 0)
+  }
+})
+
+test('both arms feed back into the inlet without overlapping or jumping a marble', () => {
+  for (const level of [split, eclipse, chapter('Fracture Sound'), polar]) {
+    for (const width of [540, 1440, 2050]) {
+      const g = new Round(level, width, () => {}, seeded(4196))
+      g.begin()
+      while (g.state === 'arriving') g.tick(1 / 120)
+      const { start, end } = g.rail.fork
+      const arms = g.balls.filter((b) => b.d > start && b.d < end)
+      const before = new Map(g.balls.map((b) => [b, b.d]))
+      const motion = watchMotion()
+      g.reverse = reverseTime
+      for (let tick = 0; tick < (reverseTime + 1) * 120; tick++) {
+        g.tick(1 / 120)
+        assert.equal(motion(g, tick), undefined)
+        for (const line of g.lines()) {
+          for (const [i, b] of line.entries()) {
+            assert.ok(Math.abs(b.d - before.get(b)) < g.size * 0.15)
+            before.set(b, b.d)
+            if (i) assert.ok(b.d - line[i - 1].d >= g.spacing(line[i - 1], b) - 0.1)
+          }
+        }
+      }
+      assert.deepEqual(new Set(arms.filter((b) => b.d < start).map((b) => b.lane)), new Set([0, 1]))
+    }
+  }
 })
 
 test('Solar Eclipse replays stay free of sustained reversals', () => {
