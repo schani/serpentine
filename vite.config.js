@@ -29,6 +29,7 @@ export default defineConfig(({ mode }) => {
   const standalone = mode === 'standalone'
   return {
     base: './',
+    publicDir: standalone ? false : 'public',
     plugins: [packPhysics(standalone), standalone && viteSingleFile()],
   }
 })
