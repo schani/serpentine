@@ -195,7 +195,6 @@ h2 {
 #open-effects {
   display: flex;
   align-items: center;
-  gap: .65em;
   padding: .48em .95em;
   color: var(--light);
   background: linear-gradient(90deg, var(--enamel), var(--shadow) 35% 65%, var(--enamel));
@@ -209,9 +208,6 @@ h2 {
   stroke: currentColor;
   stroke-width: 1.8;
   stroke-linecap: round;
-}
-@media (max-aspect-ratio: 1/1) {
-  #range { display: none; }
 }
 #hearts {
   gap: 0.32cqh;

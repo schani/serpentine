@@ -88,7 +88,6 @@ const controls = effectsPanel(panel, store, (key) => {
   repaint = true
 })
 function reportOutput(status) {
-  el('range').textContent = status === 'HDR' ? 'HDR' : 'SDR'
   el('output-mode').textContent = status
   repaint = true
 }
@@ -626,7 +625,6 @@ window.onkeydown = (e) => {
   }
   if (e.code === 'KeyL' && !e.repeat) return chooseLevel()
   if (e.code === 'KeyE' && !e.repeat) return openEffects()
-  if (e.code === 'KeyH' && !e.repeat && !renderer.preview && !paused) return controls.toggleHDR()
   if (e.code === 'KeyG' || (renderer.preview && e.key === 'Escape')) {
     if (!e.repeat) showcase()
     return

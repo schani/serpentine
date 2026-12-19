@@ -12,7 +12,7 @@ Move the mouse to aim, click to shoot, and press **X** to swap. **Esc** pauses a
 
 With Node.js 22.12+ installed, run `npm ci` and `npm run dev`.
 
-HDR starts automatically on supported displays. Press **H** to switch between automatic HDR and SDR. Press **E** or click the sliders to compare effects on a frozen frame. Settings are saved in this browser.
+Press **E** or click the sliders to compare effects on a frozen frame. In Effects, toggle **Auto HDR** or press **H** to switch between automatic HDR and SDR. Settings are saved in this browser.
 
 Append `?perf` to see draw calls, triangles, and GPU time for reflections, the board, and postprocessing. Browsers without GPU timers show CPU submission time. The p99 frame time covers blasts and cascades through two seconds after the last one.
 
