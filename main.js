@@ -107,7 +107,7 @@ panel.onclose = () => {
 async function start(level, begin = true) {
   const next = new Round(level, boardWidth(), handle)
   sound.setBiome(next.glacier)
-  if (begin) sound.start()
+  if (begin && navigator.userActivation?.hasBeenActive !== false) sound.start()
   theme(loading, next.glacier)
   el('load-title').textContent = 'Loading ' + next.name + '…'
   loading.showModal()
@@ -128,7 +128,10 @@ async function start(level, begin = true) {
     el('retry').hidden = false
     return
   }
-  if (!game) requestAnimationFrame(frame)
+  if (!game) {
+    store.set('played', 1)
+    requestAnimationFrame(frame)
+  }
   impactTime = 0
   game = next
   if (profile) {
@@ -205,7 +208,7 @@ function label(p, title, sub = '') {
 function handle(type, p) {
   sound.play(type, p, game)
   renderer.fx(type, p)
-  if (type === 'open') captureMouse()
+  if (type === 'open' && navigator.userActivation?.isActive !== false) captureMouse()
   if (type === 'breach') {
     impactTime = 0
     cancelAim()
@@ -753,4 +756,5 @@ function frame(now) {
   requestAnimationFrame(frame)
 }
 audioLabel()
-openPicker(initialLevel, true)
+if (initialLevel === 0 && !store.read('played', 0)) start(0)
+else openPicker(initialLevel, true)
