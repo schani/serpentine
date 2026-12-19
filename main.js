@@ -2,8 +2,11 @@ import './ornaments.css'
 import './style.css'
 import './picker.css'
 import './tablet.css'
+import './effects.css'
 import { SteeringPad, ViewGesture } from './touch.js'
 import { levelPicker } from './picker.js'
+import { effectsPanel } from './effects.js'
+import { graphics } from './graphics.js'
 import { theme } from './theme.js'
 import { colorNames, glacierStart, levels, palette, relicColors, relicNames } from './campaign.js'
 import { Round, clamp } from './game.js'
@@ -15,7 +18,8 @@ const canvas = el('game'),
   overlay = el('overlay'),
   effects = el('effects')
 const sound = new Sound()
-const profile = new URLSearchParams(location.search).has('perf')
+const options = new URLSearchParams(location.search)
+const profile = options.has('perf')
 let timings
 const loading = el('loading')
 const cheats = el('cheats')
@@ -65,6 +69,7 @@ function boardWidth() {
   return clamp((850 * canvas.clientWidth) / canvas.clientHeight, 540, 2050)
 }
 function layout() {
+  if (loading.open) return
   const w = boardWidth()
   if (w !== game.width) {
     game.resize(w)
@@ -74,6 +79,30 @@ function layout() {
 }
 function audioLabel() {
   el('sound').querySelector('span').textContent = sound.enabled ? 'Mute' : 'Unmute'
+}
+const panel = el('graphics')
+let repaint = false
+const controls = effectsPanel(panel, store, (key) => {
+  el('stage').classList.toggle('no-vignette', !graphics.vignette)
+  if (key === 'hdr') renderer.setHDR(graphics.hdr)
+  repaint = true
+})
+function reportOutput(status) {
+  el('range').textContent = status === 'HDR' ? 'HDR' : 'SDR'
+  el('output-mode').textContent = status
+  repaint = true
+}
+function openEffects() {
+  if (!game || game.drain || renderer.preview || (paused && overlay.dataset.outcome !== 'paused')) return
+  if (paused) showDialog(false)
+  controls.show(game.glacier)
+  cancelAim()
+}
+el('open-effects').onclick = openEffects
+panel.onclose = () => {
+  if (paused) showDialog(true)
+  else captureMouse()
+  last = performance.now()
 }
 async function start(level, begin = true) {
   const next = new Round(level, boardWidth(), handle)
@@ -85,33 +114,37 @@ async function start(level, begin = true) {
   try {
     if (!renderer) {
       const { Renderer } = await import('./scene.js')
-      renderer = new Renderer(canvas)
+      renderer = new Renderer(canvas, profile, reportOutput)
+      el('stage').classList.toggle('no-vignette', !graphics.vignette)
+      renderer.setHDR(graphics.hdr)
     }
     await renderer.prepare(next)
+    if (next.width !== boardWidth()) next.resize(boardWidth())
+    renderer.build(next)
+    await renderer.precompile()
   } catch (error) {
     console.error(error)
     el('load-title').textContent = 'Could not load the level'
     el('retry').hidden = false
     return
   }
-  loading.close()
   if (!game) requestAnimationFrame(frame)
   impactTime = 0
   game = next
   if (profile) {
     timings = new FrameTimes()
-    el('timings').textContent = 'p99 · Waiting for blast or cascade'
+    el('timings').dataset.last = ''
   }
-  if (game.width !== boardWidth()) game.resize(boardWidth())
+
   theme(el('stage'), game.glacier)
   paused = false
   showDialog(false)
   effects.replaceChildren()
   el('level').textContent = 'Level ' + pad(level + 1) + ' · ' + game.name
   showLives(el('hearts'), 0)
-  renderer.build(game)
   collection()
-  renderer.draw(game, 0)
+  loading.close()
+  layout()
   if (begin) game.begin()
   last = performance.now()
   refresh()
@@ -283,6 +316,7 @@ function playing() {
     !paused &&
     !picker.open &&
     !cheats.open &&
+    !panel.open &&
     !loading.open &&
     !renderer.orbit &&
     !renderer.preview &&
@@ -565,6 +599,11 @@ cheats.oncancel = (e) => {
 let swapPressed = false
 window.onkeydown = (e) => {
   if (!game || e.metaKey || e.ctrlKey || e.altKey || picker.open || loading.open) return
+  if (panel.open) {
+    if (e.code === 'KeyE' && !e.repeat) panel.close()
+    if (e.code === 'KeyH' && !e.repeat) controls.toggleHDR()
+    return
+  }
   if (game.state === 'draining' && e.code !== 'KeyM') return
   if (cheats.open) {
     if (e.repeat) return
@@ -583,6 +622,8 @@ window.onkeydown = (e) => {
     return
   }
   if (e.code === 'KeyL' && !e.repeat) return chooseLevel()
+  if (e.code === 'KeyE' && !e.repeat) return openEffects()
+  if (e.code === 'KeyH' && !e.repeat && !renderer.preview && !paused) return controls.toggleHDR()
   if (e.code === 'KeyG' || (renderer.preview && e.key === 'Escape')) {
     if (!e.repeat) showcase()
     return
@@ -641,7 +682,7 @@ window.onkeyup = (e) => {
 }
 let resizeTimer
 new ResizeObserver(() => {
-  if (!game || !canvas.clientHeight || !canvas.clientWidth) return
+  if (!game || loading.open || !canvas.clientHeight || !canvas.clientWidth) return
   if (!touch.matches) return layout()
   cancelAim()
   clearTimeout(resizeTimer)
@@ -656,6 +697,7 @@ document.onvisibilitychange = () => {
     document.hidden &&
     !picker.open &&
     !cheats.open &&
+    !panel.open &&
     !paused &&
     ['arriving', 'playing'].includes(game?.state)
   )
@@ -667,11 +709,19 @@ function frame(now) {
   const dt = clamp(frameMs / 1000, 0, 0.075)
   last = now
   if (loading.open) return requestAnimationFrame(frame)
+  if (repaint) {
+    repaint = false
+    if (!renderer.preview && (panel.open || paused || picker.open || cheats.open)) renderer.render()
+  }
+  if (panel.open) {
+    sound.update(game, true, document.hidden)
+    return requestAnimationFrame(frame)
+  }
   if (renderer.orbit || renderer.preview) {
     renderer.draw(game, dt)
   } else if (!paused && !picker.open && !cheats.open) {
     const report = timings?.sample(frameMs)
-    if (report) el('timings').textContent = report
+    if (report) el('timings').dataset.last = report
     if (axis) game.move(game.x + axis * dt * game.width * 0.7)
     const hold = Math.min(impactTime, dt)
     impactTime -= hold
@@ -683,6 +733,11 @@ function frame(now) {
       remain -= step
     }
     const impacts = renderer.draw(game, dt, elapsed)
+    if (profile && (report || renderer.profile.frame % 15 === 1)) {
+      const output = el('timings')
+      output.textContent = (output.dataset.last || 'p99 · Waiting for blast or cascade') +
+        '\n' + renderer.profile.report()
+    }
     sound.debris(impacts, game)
     refresh()
     if (game.state === 'won' || game.state === 'lost') {

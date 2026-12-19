@@ -1,9 +1,10 @@
 import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { art, railDistance } from './world.js'
-import { iceSurface, iceSlabs, IceMirror } from './ice.js'
+import { iceSurface, iceSlabs, MarbleMirror } from './ice.js'
 import { seracs } from './seracs.js'
 import { moulin } from './moulin.js'
+import { driftClock } from './atmosphere.js'
 
 const smooth = T.MathUtils.smoothstep
 function solid(parent, geo, mat, x = 0, y = 0, z = 0) {
@@ -20,7 +21,7 @@ function snow(scene, time, w, random) {
   const g = new T.BufferGeometry()
   g.setAttribute('position', new T.Float32BufferAttribute(points, 3))
   const mat = new T.ShaderMaterial({
-    uniforms: { clock: time },
+    uniforms: { clock: driftClock(time) },
     transparent: true,
     depthWrite: false,
     vertexShader: `
@@ -47,6 +48,7 @@ function snow(scene, time, w, random) {
   const flakes = new T.Points(g, mat)
   flakes.renderOrder = 4
   scene.add(flakes)
+  return flakes
 }
 
 // The base joins the elevated plateaus under the gates and the spires.
@@ -274,11 +276,11 @@ export function glacier(scene, game, time, sky) {
   const rim = new T.DirectionalLight(night > 0.5 ? 0xb894ff : 0x77defe, 1.18)
   rim.position.set(846, 249, 156)
   scene.add(sun, sun.target, rim, new T.HemisphereLight(0xcdedff, 0x287fb2, 1.15))
-  const mirror = new IceMirror(game.size, sky, art.prism, time, night)
+  const mirror = new MarbleMirror(game.size, sky, art.prism, time, night)
   const { floor, drips } = sheet(scene, game, mirror.uniforms, random)
   icicleBanks(scene, game, drips, random)
-  snow(scene, time, w, random)
-  return { floor, lamps: [], mirror }
+  const flakes = snow(scene, time, w, random)
+  return { floor, lamps: [], mirror, flakes }
 }
 
 export function iceGate(m, end, game, optics) {

@@ -34,6 +34,13 @@
             ><i></i>
           </div>
         </div>
+        <button id="open-effects" title="Effects (E)" aria-haspopup="dialog" aria-label="Effects">
+          <span id="range"></span>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3 7h4m5 0h9M3 17h9m5 0h4"/>
+            <circle cx="9.5" cy="7" r="2.5"/><circle cx="14.5" cy="17" r="2.5"/>
+          </svg>
+        </button>
       </header>
       <div class="foot">
         <div class="actions">
@@ -77,6 +84,18 @@
         </footer>
         <button id="done" class="round" aria-label="Back to game">×</button>
       </div>
+      <dialog id="graphics" aria-labelledby="graphics-title">
+        <div class="heading">
+          <h2 id="graphics-title">Effects</h2>
+          <button class="side" title="Move panel" aria-label="Move panel">⇆</button>
+          <button class="close" title="Close (E)" aria-label="Close">×</button>
+        </div>
+        <div class="groups"></div>
+        <footer>
+          <output id="output-mode"></output>
+          <button class="reset">Reset defaults</button>
+        </footer>
+      </dialog>
       <dialog id="cheats" aria-labelledby="cheat-title">
         <h2 class="winged" id="cheat-title">Item cheats</h2>
         <div id="items"></div>

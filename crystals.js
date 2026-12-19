@@ -249,6 +249,7 @@ void main(){
   float dust=smoothstep(.24,.48,noise(q*38.))*smoothstep(.033,.39,noise(q*13.));
   c+=vec3(.84,.92,1.)*dust;
   c+=pow(tint,vec3(.39))*(.17+.86*glow)*smoothstep(.18,.47,noise(q*16.))*rim;
+  c+=pow(tint,vec3(1.2))*(.19+.13*rim);
   gl_FragColor=vec4(lit(c,n,eye,.113,.03),1.);
 }`
 

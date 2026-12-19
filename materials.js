@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { palette } from './campaign.js'
 import { iceRail } from './ice.js'
+import { effect, painted } from './graphics.js'
 
 const vertex = `
 #include <common>
@@ -179,9 +180,12 @@ export function track(rail, size, stone, ice, mouth = 0) {
       ...ice,
       diameter: { value: size },
       stain: { value: stain },
+      contacts: effect('contacts'),
+      caustics: effect('caustics'),
+      layers: effect('layers'),
       lengthInBalls: { value: rail.length / size },
     },
-    fragmentShader: `
+    fragmentShader: painted(`
     ${directLight}
     #include <packing>
     #include <shadowmap_pars_fragment>
@@ -190,6 +194,27 @@ export function track(rail, size, stone, ice, mouth = 0) {
     varying vec3 n,eye;
     uniform sampler2D stone,stain;
     uniform float lengthInBalls;
+    uniform bool contacts,caustics,layers;
+    vec3 railLight(vec3 surface,vec4 light,float x){
+      // Alpha stores signed distance along the rail to the closest marble.
+      float along=(light.a-.5)*1.26;
+      float density=max(light.r,max(light.g,light.b));
+      if(contacts){
+        float foot=1.-smoothstep(.075,.56,length(vec2(x,along)));
+        surface*=1.-.82*foot*smoothstep(.0,.1,density);
+        surface*=.99-.29*exp(-abs(x-.414)*20.);
+      }
+      if(caustics){
+        float bend=sin(v.y*5.+v.x*7.);
+        float u=along+.093*bend;
+        float edge=x-.50-.061*cos(9.*along+v.y*2.7);
+        float arc=abs(edge+1.26*u*u);
+        float focus=exp(-arc*29.)+.47*exp(-abs(edge-.17+u*u)*20.);
+        vec3 dye=pow(light.rgb,vec3(.54));
+        surface+=(dye+.22*light.rgb)*focus*(.66+.37*bend);
+      }
+      return surface;
+    }
     #ifdef GLACIER
     ${iceRail}
     #else
@@ -227,11 +252,23 @@ export function track(rail, size, stone, ice, mouth = 0) {
       rim+=vec3(.91,.81,.51)*glint*.67;
       vec3 col=mix(bed,rim,smoothstep(.481,.51,x));
       col*=mix(.63,1.,getShadowMask());
-      vec3 glow=texture2D(stain,vec2(v.y/lengthInBalls,.5)).rgb;
-      col+=glow*(.42*exp(-abs(x-.479)*12.)+.26*exp(-x*5.));
+      if(layers){
+        float cut=v.y*.92+v.x*.021;
+        float scratch=abs(fract(v.x*61.+.18*sin(cut*4.))-.5);
+        float wear=smoothstep(.001,.13,patina+.022*sin(cut*13.));
+        float groove=1.-smoothstep(.0,.052,abs(x-.532));
+        float etch=(1.-smoothstep(.03,.1,scratch))*(1.-smoothstep(.1,.64,fwidth(v.x)*61.));
+        col=mix(col,col*vec3(.41,.74,.74)+vec3(.015,.078,.049),
+          smoothstep(.57,.64,x)*(.79-.64*wear));
+        col+=vec3(.52,.34,.14)*(groove*(.48+.51*spec)+etch*wear*.46);
+        col*=.88+.2*wear;
+      }
+      vec4 stainAt=texture2D(stain,vec2(v.y/lengthInBalls,.5));
+      col+=stainAt.rgb*(.42*exp(-abs(x-.479)*12.)+.26*exp(-x*5.));
+      col=railLight(col,stainAt,x);
       gl_FragColor=vec4(lit(col,N,eye,.32,x>.49?.69:.22),1.);
     }
-    #endif`,
+    #endif`),
     defines: ice ? { GLACIER: 1 } : {},
   })
   const mesh = new T.Mesh(g, mat)
@@ -248,6 +285,9 @@ export function track(rail, size, stone, ice, mouth = 0) {
         c = colors[b.color]
       for (let i = Math.max(0, Math.ceil(d - r)); i <= d + r && i <= steps; i++) {
         const strength = 255 * (1 - ((i - d) / r) ** 2) ** 2
+        const index = i * 4
+        if (strength < Math.max(pixels[index], pixels[index + 1], pixels[index + 2])) continue
+        pixels[index + 3] = Math.round(127.5 * (1 + (i - d) / r))
         pixels[i * 4] = strength * c.r
         pixels[i * 4 + 1] = strength * c.g
         pixels[i * 4 + 2] = strength * c.b
@@ -266,7 +306,7 @@ export function vortex(end, time) {
     },
     vertexShader: vertex,
     side: T.DoubleSide,
-    fragmentShader: `
+    fragmentShader: painted(`
     varying vec2 v;
     uniform float clock;
     uniform vec3 base;
@@ -280,6 +320,6 @@ export function vortex(end, time) {
       f+=.32*pow(d,7.)+pow(max(.0,t),12.)*d*.7;
       f+=.29*pow(max(0.,cos(a*13.+d*15.+s*.65)),9.)+.64*pow(d,16.);
       gl_FragColor=vec4(base*f+vec3(.99,.89,.59)*max(0.,f-1.0),1.);
-    }`,
+    }`),
   })
 }

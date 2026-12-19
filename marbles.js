@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { painted } from './graphics.js'
 import { directLight } from './materials.js'
 import { wind, noise } from './fire.js'
 import { serpent } from './serpent.js'
@@ -14,23 +15,35 @@ export function levelFinish(chapter, serial = 0) {
 }
 
 const vertex = `
+#ifdef USE_INSTANCING
+ attribute vec4 previousBall,nextBall;
+ varying vec4 beforeBall,afterBall;
+ varying vec3 tint;
+#endif
 varying vec3 N,eye,p,incident;
 #ifdef SERPENT
  attribute vec3 detail;
  varying vec3 carving;
 #endif
 void main(){
- vec3 center=modelViewMatrix[3].xyz;
- vec3 pos=mat3(modelViewMatrix)*position;
+ mat4 mv=modelViewMatrix;
+ #ifdef USE_INSTANCING
+   mv*=instanceMatrix;
+   tint=instanceColor;
+   beforeBall=vec4(mat3(viewMatrix)*previousBall.xyz,previousBall.w);
+   afterBall=vec4(mat3(viewMatrix)*nextBall.xyz,nextBall.w);
+ #endif
+ vec3 center=mv[3].xyz;
+ vec3 pos=mat3(mv)*position;
  p=position;
- N=normalMatrix*normal;
- incident=(vec4(center+pos,0.)*modelViewMatrix).xyz;
+ N=mat3(mv)*normal;
+ incident=(vec4(center+pos,0.)*mv).xyz;
  #ifdef SERPENT
    carving=detail;
    // Approximate the front spherical lens in view space. Deeper parts are
    // magnified more, while their Z order and actual normals are retained.
    vec3 axis=normalize(-center);
-   float radius=length(modelViewMatrix[0].xyz);
+   float radius=length(mv[0].xyz);
    float z=dot(pos,axis);
    vec3 lateral=pos-axis*z;
    float k=clamp(.201*(1.-z/radius),0.,.43);
@@ -42,7 +55,7 @@ void main(){
 
 const common = `
 varying vec3 N,eye,p,incident;
-#ifdef SHARD
+#if defined(SHARD) || defined(BATCH)
  varying vec3 tint;
 #else
  uniform vec3 tint;
@@ -328,7 +341,7 @@ export function shardMaterials(environment, glacier) {
         wind: { value: wind },
       },
       vertexShader: pieceVertex,
-      fragmentShader: directLight + noise + common + fragment,
+      fragmentShader: painted(directLight + noise + common + fragment),
       defines: { SHARD: 1 },
       ...options,
     })
@@ -365,10 +378,55 @@ export function shardMaterials(environment, glacier) {
   }
 }
 
+// Project the neighboring spheres into the reflection ray and darken
+// the narrow wedges where they occlude light reaching the glass.
+const surroundings = `
+#ifdef BATCH
+ varying vec4 beforeBall,afterBall;
+ uniform vec3 pigments[6];
+ uniform bool reflections,contacts;
+ void neighborLight(inout vec3 c,vec4 ball,vec3 n,vec3 r){
+   float distance2=dot(ball.xyz,ball.xyz);
+   if(ball.w<0. || distance2<.01 || distance2>16.)return;
+   vec3 delta=ball.xyz-n;
+   float axis=dot(r,delta);
+   float miss=dot(delta,delta)-axis*axis;
+   if(reflections){
+     float disk=1.-smoothstep(.68,1.22,miss);
+     vec3 dye=pigments[int(ball.w+.5)];
+     float rim=.32+.5*smoothstep(.45,1.,miss);
+     c=mix(c,dye*rim+.08,disk*smoothstep(0.,.36,axis)*.68);
+   }
+   if(contacts){
+     c*=1.-.62*(1.-smoothstep(.85,2.54,dot(delta,delta)));
+   }
+ }
+#endif
+void main(){
+ marbleSurface();
+ #if defined(BATCH) && !defined(SERPENT)
+   vec3 n=normalize(N),r=reflect(-normalize(eye),n);
+   if(reflections){
+     vec3 world=r*mat3(viewMatrix);
+     float band=1.-smoothstep(.025,.125,abs(world.z+.46));
+     gl_FragColor.rgb+=railColor*band*(.15+.27*abs(world.x));
+   }
+   neighborLight(gl_FragColor.rgb,beforeBall,n,r);
+   neighborLight(gl_FragColor.rgb,afterBall,n,r);
+   if(contacts){
+     float down=(n*mat3(viewMatrix)).z;
+     gl_FragColor.rgb*=.68+.32*smoothstep(-.88,-.18,down);
+   }
+ #endif
+}`
+
 export class Marbles {
   constructor(environment) {
     this.orb = new T.SphereGeometry(1, 48, 32)
+    this.spheres = [new T.SphereGeometry(1, 20, 14), new T.SphereGeometry(1, 32, 22), this.orb]
     this.coil = serpent()
+    const pigments = palette.map(hex => new T.Color(hex).convertLinearToSRGB())
+    this.railColor = new T.Color()
     this.geometries = [this.orb, this.coil]
     this.sets = palette.map((hex) => {
       const tint = new T.Color(hex).convertLinearToSRGB()
@@ -378,11 +436,15 @@ export class Marbles {
           uniforms: {
             ...T.UniformsUtils.clone(T.UniformsLib.lights),
             tint: { value: tint },
+            pigments: { value: pigments },
+            railColor: { value: this.railColor },
             environment: { value: environment },
             wind: { value: wind },
           },
           vertexShader: vertex,
-          fragmentShader: directLight + noise + common + fragment,
+          fragmentShader: painted(directLight + noise + common +
+            'uniform vec3 railColor;\n' +
+            fragment.replace('void main()', 'void marbleSurface()') + surroundings),
           ...extra,
         })
       return [
@@ -401,6 +463,7 @@ export class Marbles {
   }
   setBiome(glacier) {
     this.glacier = glacier
+    this.railColor.set(glacier ? '#91ecff' : '#ffbd5a')
     if (glacier && !this.crystals) {
       this.crystals = sculptures()
       this.geometries.push(...this.crystals)

@@ -30,6 +30,7 @@ body {
 }
 #field,
 #game,
+.hdr,
 #effects,
 #stage:after {
   position: absolute;
@@ -42,9 +43,15 @@ body {
   bottom: var(--pad-height, 0px);
   container-type: size;
 }
+.hdr {
+  pointer-events: none;
+}
 #game {
   cursor: crosshair;
   touch-action: none;
+}
+#stage.no-vignette:after {
+  display: none;
 }
 #stage:after {
   content: '';
@@ -115,6 +122,8 @@ kbd {
   color: var(--rim);
 }
 #timings:not(:empty) {
+  white-space: pre-line;
+  max-width: 96%;
   position: absolute;
   top: 12%;
   left: 2%;
@@ -182,6 +191,27 @@ h2 {
 .actions > * {
   display: flex;
   align-items: center;
+}
+#open-effects {
+  display: flex;
+  align-items: center;
+  gap: .65em;
+  padding: .48em .95em;
+  color: var(--light);
+  background: linear-gradient(90deg, var(--enamel), var(--shadow) 35% 65%, var(--enamel));
+  border-block: 1px solid var(--rim);
+  clip-path: var(--cut);
+  font-size: clamp(11px, 1.8cqh, 18px);
+}
+#open-effects svg {
+  width: 1.5em;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
+@media (max-aspect-ratio: 1/1) {
+  #range { display: none; }
 }
 #hearts {
   gap: 0.32cqh;

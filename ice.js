@@ -1,15 +1,37 @@
 import * as T from 'three'
 import { wind } from './fire.js'
+import { effect } from './graphics.js'
 
-// Reflect only the moving glass. The mirror plane is the floor of the groove.
-export class IceMirror {
+// The wet altar uses a low-resolution reflection of just the outer bodies.
+export class MarbleMirror {
   constructor(size, sky, prism, time, night) {
-    this.height = 0.16 * size
+    this.height = sky ? 0.16 * size : -3
     this.camera = new T.PerspectiveCamera()
-    this.camera.layers.set(1)
+    this.camera.layers.set(sky ? 1 : 2)
+    if (!sky) this.silhouette = new T.ShaderMaterial({
+      vertexShader: `
+        varying vec3 pigment, eye, surface;
+        void main(){
+          mat4 mv=modelViewMatrix*instanceMatrix;
+          vec4 pos=mv*vec4(position,1.);
+          surface=mat3(mv)*normal;
+          pigment=instanceColor;
+          eye=-pos.xyz;
+          gl_Position=projectionMatrix*pos;
+        }`,
+      fragmentShader: `
+        varying vec3 pigment, eye, surface;
+        void main(){
+          vec3 n=normalize(surface);
+          float rim=pow(1.-max(0.,dot(n,normalize(eye))),2.);
+          float spec=pow(max(0.,dot(n,normalize(vec3(-.4,.52,.8)))),22.);
+          gl_FragColor=vec4(pigment*pigment*(.19+.65*rim+.21*n.y)+spec*.8,1.);
+        }`,
+    })
     this.target = new T.WebGLRenderTarget(1, 1, { depthTexture: new T.DepthTexture(1, 1) })
     this.uniforms = {
       mirrorMap: { value: this.target.texture },
+      floorReflections: effect('floorReflections'),
       reflected: { value: new T.Matrix4() },
       mirrorDepth: { value: this.target.depthTexture },
       clipRange: { value: new T.Vector2() },
@@ -25,7 +47,7 @@ export class IceMirror {
   draw(gl, scene, view) {
     const { camera, target, direction } = this
     const { width, height } = gl.domElement
-    const scale = Math.min(0.64, 1200 / width)
+    const scale = this.silhouette ? Math.min(.32, 640 / width) : Math.min(.64, 1200 / width)
     target.setSize(Math.round(width * scale), Math.round(height * scale))
     camera.projectionMatrix.copy(view.projectionMatrix)
     camera.projectionMatrixInverse.copy(view.projectionMatrixInverse)
@@ -44,7 +66,9 @@ export class IceMirror {
     gl.shadowMap.autoUpdate = false
     gl.setRenderTarget(target)
     gl.setClearColor(0, 0)
+    if (this.silhouette) scene.overrideMaterial = this.silhouette
     gl.render(scene, camera)
+    scene.overrideMaterial = null
     gl.setRenderTarget(null)
     gl.setClearColor(0x07191b)
     gl.shadowMap.autoUpdate = shadows
@@ -52,6 +76,7 @@ export class IceMirror {
   }
   dispose() {
     this.target.dispose()
+    this.silhouette?.dispose()
   }
 }
 
@@ -60,8 +85,10 @@ uniform sampler2D prism,mirrorMap,mirrorDepth;
 uniform vec2 clipRange;
 uniform float diameter;
 uniform mat4 reflected;
+uniform bool floorReflections;
 uniform float clock,fade;
 vec4 reflection(vec3 point,vec2 ripple){
+  if(!floorReflections)return vec4(0.);
   vec4 clip=reflected*vec4(point,1.);
   vec2 p=.5+.5*clip.xy/clip.w+ripple;
   if(any(lessThan(p,vec2(0.))) || any(greaterThan(p,vec2(1.))))return vec4(0.);
@@ -274,7 +301,7 @@ export function iceSurface(texture, uniforms, cliff = false) {
           '#include <emissivemap_fragment>',
           `
         vec4 gem=reflection(point,.004*(cracks.rg-.4));
-        totalEmissiveRadiance+=ice*vec3(.123,.178,.208)*(.8+.2*light)+gem.rgb*gem.rgb*gem.a*.13;
+        totalEmissiveRadiance+=ice*vec3(.123,.178,.208)*(.8+.2*light)+gem.rgb*gem.a*.13;
       `,
         )
   }
@@ -345,10 +372,17 @@ export const iceRail = `
       vec3 c=sqrt(mix(surface,groove,bed));
       c*=mix(vec3(1.),vec3(.54,.62,.94),fade);
       vec4 gem=reflection(point,.0027*perturb.xy+.002*normalW.xy);
-      c=mix(c,gem.rgb,gem.a*(.17+.49*bed)*(1.-wall));
-      vec3 glow=texture2D(stain,vec2(v.y/lengthInBalls,.5)).rgb;
+      c=mix(c,sqrt(gem.rgb),gem.a*(.17+.49*bed)*(1.-wall));
+      vec4 stainAt=texture2D(stain,vec2(v.y/lengthInBalls,.5));
+      vec3 glow=stainAt.rgb;
       float focus=exp(-abs(x-.36)*9.);
       c+=glow*(.24*exp(-x*2.)+.68*focus+.24*exp(-abs(x-.61)*12.)+.14*wall*exp(-abs(h)*3.));
+      if(layers){
+        float drift=smoothstep(.37,.8,grain(point*.042)+dust*.22);
+        float frost=drift*smoothstep(.68,.89,x)*smoothstep(.04,.44,h);
+        c=mix(c,vec3(.69,.87,.98)+.24*dust,frost*.87);
+      }
+      c=railLight(c,stainAt,x);
       vec3 silver=vec3(.79,.89,.97)+.21*sky+spec*.39;
       float line=engraving(x-.012,v.y*.84);
       c=mix(c,silver,line*.85);

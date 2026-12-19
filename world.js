@@ -1,6 +1,8 @@
 import * as T from 'three'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
-import { flame } from './fire.js'
+import { flame, wind } from './fire.js'
+import { effect } from './graphics.js'
+import { MarbleMirror } from './ice.js'
 import { garden } from './garden.js'
 import altar from './altar.webp'
 import stone from './temple.webp'
@@ -252,6 +254,48 @@ export function world(scene, w, time, metals, rail, size, mission) {
     color: 0xcad8cf,
     envMapIntensity: 0.52,
   })
+  const mirror = new MarbleMirror(size)
+  altarMat.onBeforeCompile = shader => {
+    Object.assign(shader.uniforms, mirror.uniforms, {
+      breeze: time, canopy: { value: wind }, dapple: effect('canopy'), wetStone: effect('layers'),
+    })
+    shader.fragmentShader = `
+      uniform float breeze;
+      uniform bool dapple,wetStone,floorReflections;
+      uniform highp sampler3D canopy;
+      uniform sampler2D mirrorMap;
+      uniform mat4 reflected;
+    ` + shader.fragmentShader
+      .replace('#include <roughnessmap_fragment>', `
+        #include <roughnessmap_fragment>
+        vec3 ground=cameraPosition-vViewPosition*mat3(viewMatrix);
+        float patina=texture(canopy,vec3(ground.xy*.00062,.3)).r;
+        float wet=smoothstep(.26,.71,patina+.19*texture2D(map,vMapUv).g);
+        if(wetStone){
+          roughnessFactor=mix(.57,.135,wet);
+          diffuseColor.rgb*=1.14-.43*wet;
+        }
+      `)
+      .replace('#include <opaque_fragment>', `
+        if(dapple){
+          vec2 uv=ground.xy*.00035+.003*vec2(sin(.54*breeze),cos(.86*breeze));
+          float leaves=texture(canopy,vec3(uv,.2+.009*sin(.43*breeze))).r;
+          leaves+=.42*texture(canopy,vec3(2.1*uv,.1+.014*sin(.81*breeze))).r;
+          outgoingLight*=.61+.54*smoothstep(.39,.88,leaves);
+        }
+        if(floorReflections){
+          vec4 clip=reflected*vec4(ground,1.);
+          vec2 sampleAt=.5+.5*clip.xy/clip.w+.022*normal.xy;
+          vec2 blur=vec2(.0013,.0036)*(2.-wet);
+          vec3 glass=.4*texture2D(mirrorMap,sampleAt).rgb;
+          glass+=.15*(texture2D(mirrorMap,sampleAt+blur).rgb+texture2D(mirrorMap,sampleAt-blur).rgb);
+          blur.x*=-1.;
+          glass+=.15*(texture2D(mirrorMap,sampleAt+blur).rgb+texture2D(mirrorMap,sampleAt-blur).rgb);
+          outgoingLight+=glass*(.05+.26*wet)*smoothstep(.0,.14,texture2D(map,vMapUv).g);
+        }
+        #include <opaque_fragment>
+      `)
+  }
   const geometry = floorMesh(w, coverage, rail, size, mission)
   const floor = solid(scene, geometry, altarMat, w / 2, 369, -3)
   floor.castShadow = false
@@ -275,7 +319,8 @@ export function world(scene, w, time, metals, rail, size, mission) {
     dummy.updateMatrix()
     stones.setMatrixAt(count++, dummy.matrix)
   }
-  place(w * 0.5, 370, -69, w * 0.94, 984, 132)
+  // Leave clearance below the lowest part of the carved floor at z = -3.
+  place(w * 0.5, 370, -71, w * 0.94, 984, 132)
   place(w * 0.5, 370, -145, w * 0.96, 1000, 38)
   place(w * 0.5, 370, -186, w * 0.92, 956, 70)
   const rows = Math.ceil(w / 85)
@@ -368,6 +413,6 @@ export function world(scene, w, time, metals, rail, size, mission) {
   }
   stones.count = count
   scene.add(stones)
-  garden(scene, w)
-  return { lamps, floor }
+  const foliage = garden(scene, w)
+  return { lamps, floor, mirror, foliage }
 }

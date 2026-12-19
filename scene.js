@@ -12,6 +12,12 @@ import { Marbles, Showcase } from './marbles.js'
 import { alloy, track } from './materials.js'
 import { palette, relicColors as tints } from './campaign.js'
 import { Resolution } from './resolution.js'
+import { MarbleBatches } from './batches.js'
+import { Composite } from './composite.js'
+import { HDRDisplay } from './hdr.js'
+import { graphics } from './graphics.js'
+import { RenderProfile } from './profile.js'
+import { atmosphere } from './atmosphere.js'
 
 const put = (parent, obj, x = 0, y = 0, z = 0) => {
   obj.position.set(x, y, z)
@@ -49,7 +55,20 @@ export class Renderer {
   prepare(game) {
     return Promise.all([loadArt(game), physicsReady])
   }
-  constructor(canvas) {
+  async precompile() {
+    if (!graphics.precompile) return
+    this.batches.prepare()
+    const { gl, composite } = this
+    gl.setRenderTarget(composite.frame)
+    try {
+      const board = gl.compileAsync(this.scene, this.camera)
+      const passes = composite.precompile(gl)
+      await Promise.all([board, passes])
+    } finally {
+      gl.setRenderTarget(null)
+    }
+  }
+  constructor(canvas, profile = false, report = () => {}) {
     this.orbit = null
     this.gl = new T.WebGLRenderer({
       canvas,
@@ -63,6 +82,9 @@ export class Renderer {
     this.gl.shadowMap.enabled = true
     this.gl.shadowMap.type = T.PCFShadowMap
     this.time = { value: 0 }
+    this.composite = new Composite(this.gl)
+    this.display = new HDRDisplay(this.gl.getContext(), report)
+    if (profile) this.profile = new RenderProfile(this.gl)
     this.env = art.valley
     this.jade = new T.Color(tints.reverse)
     this.soft = gradientTexture([
@@ -102,6 +124,9 @@ export class Renderer {
     this.spark = new T.OctahedronGeometry(1)
     this.gl.setClearColor(0x07191b)
   }
+  setHDR(enabled) {
+    return this.display.setEnabled(enabled)
+  }
   resize() {
     const { clientWidth: w, clientHeight: h } = this.gl.domElement
     const worldHeight = (this.width * h) / w
@@ -116,6 +141,8 @@ export class Renderer {
   resizeBuffer(w, h) {
     const ratio = this.resolution.ratio(w, h, devicePixelRatio)
     this.gl.setDrawingBufferSize(w, h, ratio)
+    this.composite.resize(this.gl.domElement.width, this.gl.domElement.height)
+    if (this.display.active) this.display.resize()
   }
   positionCamera() {
     const { tilt, yaw, zoom, x, y } = this.orbit || {
@@ -169,6 +196,7 @@ export class Renderer {
     ])
     this.scene?.traverse((o) => {
       o.shadow?.dispose()
+      o.customDepthMaterial?.dispose()
       if (o.isInstancedMesh) o.dispose()
       if ((o.isMesh || o.isPoints) && ![...this.marbles.geometries, this.spark].includes(o.geometry))
         o.geometry.dispose()
@@ -194,6 +222,7 @@ export class Renderer {
     this.gatePulse = 0
     this.sourcePulse = 0
     this.pool = []
+    this.batches = new MarbleBatches(scene, this.marbles)
     this.glimmers = []
     this.icy = game.glacier
     this.marbles.setBiome(game.chapter.iceGlass)
@@ -206,13 +235,17 @@ export class Renderer {
     scene.environment = this.icy ? (night ? this.nightSky : this.iceSky) : this.sky
     if (!scene.environment.version) scene.environment.needsUpdate = true
     scene.environmentIntensity = 0.85
-    const { lamps, floor, mirror } = this.icy
+    const { lamps, floor, mirror, foliage, flakes } = this.icy
       ? glacier(scene, game, this.time, scenery)
       : world(scene, w, this.time, metals, game.rail, s, game.mission)
+    this.dust = atmosphere(scene, w, this.time, this.icy)
+    this.flakes = flakes
+    this.foliage = foliage
     this.lamps = lamps
     this.mirror = mirror
     this.resize()
-    this.rail = track(game.rail, s, surface, mirror?.uniforms, game.basin?.x)
+    const ice = this.icy ? mirror.uniforms : null
+    this.rail = track(game.rail, s, surface, ice, game.basin?.x)
     scene.add(this.rail.mesh)
     this.machines = machinery(
       scene,
@@ -221,7 +254,7 @@ export class Renderer {
       surface,
       this.lava,
       (color) => halo(scene, this.soft, color, 1, 0, 0, 0, 0),
-      mirror?.uniforms,
+      ice,
     )
     this.fragments = new Fragments(
       scene,
@@ -540,7 +573,9 @@ export class Renderer {
     body.position.set(x, 850 - y, z)
     body.rotation.set(rotation, rotation * 0.63, rotation * 0.25)
     body.scale.setScalar(r)
-    this.marbles.apply(body, c, this.lava, this.marbles.finish(this.chapter, serial, c))
+    obj.color = palette[c] ? c : null
+    obj.style = this.marbles.finish(this.chapter, serial, c)
+    this.marbles.apply(body, c, this.lava, obj.style)
     shadow.position.set(x + r * 0.13, 850 - y - r * 0.22, z - height - r - 0.1)
     const footprint = r * 3.02 + height * 0.63
     shadow.scale.set(footprint, footprint, 1)
@@ -608,11 +643,15 @@ export class Renderer {
     this.loaded.scale.set(2.5 * s, 2.5 * s, 1)
   }
   draw(game, dt, elapsed = dt) {
-    if (this.preview) return this.showcase.draw(this.gl, dt)
+    if (this.preview) {
+      this.display.hide()
+      return this.showcase.draw(this.gl, dt)
+    }
     if (this.touch.matches && this.resolution.sample(dt)) {
       const canvas = this.gl.domElement
       this.resizeBuffer(canvas.clientWidth, canvas.clientHeight)
     }
+    if (graphics.foliage) this.foliage?.update(dt)
     const t = (this.time.value += dt)
     const { size: s, x, base, rail } = game
     this.used = 0
@@ -698,6 +737,7 @@ export class Renderer {
       this.fragments.marble(b, body.position, r)
       if (b.bound) this.machines.bind(body)
     }
+    const train = this.used
     for (const m of game.magnets) {
       if (m.attracted.length < 2 || !game.balls.includes(m.hit)) continue
       const p = game.position(m.hit)
@@ -870,8 +910,31 @@ export class Renderer {
       bit.visible = b.t > 0
     }
     const impacts = this.fragments.update(this.orbit ? 0 : elapsed)
-    this.mirror?.draw(this.gl, this.scene, this.camera)
-    this.gl.render(this.scene, this.camera)
+    this.batches.update(this.pool, this.used, train, this.camera, this.gl.domElement.height)
+    this.render()
     return impacts
+  }
+  render() {
+    const { profile, gl, composite } = this
+    this.dust.visible = graphics.particles || graphics.mist
+    if (this.flakes) this.flakes.visible = graphics.particles
+    for (const sparkle of this.glimmers) sparkle.visible = graphics.particles
+    for (const torch of this.torches) torch.visible = graphics.glow
+    for (const gate of this.gates) gate.glow.visible = graphics.glow
+    profile?.begin()
+    if (graphics.floorReflections) {
+      profile?.start('mirror')
+      this.mirror.draw(gl, this.scene, this.camera)
+      profile?.end()
+    }
+    profile?.start('board')
+    gl.setRenderTarget(composite.frame)
+    gl.render(this.scene, this.camera)
+    profile?.end()
+    profile?.start('finish')
+    const extended = this.display.active
+    composite.draw(gl, extended)
+    if (extended && !this.display.present()) composite.draw(gl, false)
+    profile?.end()
   }
 }
